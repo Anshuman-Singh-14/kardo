@@ -1,0 +1,32 @@
+"""Your own settings, in personal/config.toml. Git ignores that folder. See README.md."""
+
+import tomllib
+from pathlib import Path
+
+from kardo.problem import Cant
+
+PERSONAL = Path(__file__).parents[2] / "personal"
+FILE = PERSONAL / "config.toml"
+
+DEFAULTS = {
+    "model": "bolchaal",
+    "use_gpu": False,  # the CPU needs about a second, and games keep the whole graphics card
+    "music": "youtube",  # where to play when you don't say it: youtube or spotify
+    "any_music": "top hindi songs",  # what to play when you don't say what
+    "mail": "https://mail.google.com/",
+    "apps": {},  # your short names: gta = "Grand Theft Auto V"
+    "sites": {},  # your sites: "college portal" = "https://..."
+}
+
+
+def load() -> dict:
+    if not FILE.exists():
+        return dict(DEFAULTS)
+    try:
+        mine = tomllib.loads(FILE.read_text(encoding="utf-8-sig"))
+    except ValueError as error:
+        raise Cant(f"personal\\config.toml has a mistake in it: {error}") from None
+    for key, value in mine.items():
+        if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]):
+            raise Cant(f"personal\\config.toml: {key} is not a setting, or its value is wrong.")
+    return DEFAULTS | mine

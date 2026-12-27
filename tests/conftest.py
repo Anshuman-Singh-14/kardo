@@ -1,0 +1,50 @@
+"""No test may touch the real PC: everything that acts is replaced by a note in `did`."""
+
+import os
+
+import pytest
+
+from kardo import actions, apps, brain, config, later, obs, radio, sound, windows
+
+
+@pytest.fixture(autouse=True)
+def did(monkeypatch, tmp_path):
+    notes = []
+
+    def note(name, result=None):
+        return lambda *args, **_: notes.append((name, *args)) or result
+
+    monkeypatch.setattr(os, "startfile", note("open"))
+    monkeypatch.setattr(windows, "power", note("power"))
+    monkeypatch.setattr(windows, "lock", note("lock"))
+    monkeypatch.setattr(windows, "close", note("close"))
+    monkeypatch.setattr(windows, "screenshot", note("screenshot", "x.png"))
+    monkeypatch.setattr(windows, "powershell", lambda _: pytest.fail("real PowerShell"))
+    monkeypatch.setattr(windows, "brightness", lambda: 50)
+    monkeypatch.setattr(windows, "set_brightness", lambda p: notes.append(("light", p)) or p)
+    monkeypatch.setattr(windows, "windows", lambda: list(WINDOWS))
+    monkeypatch.setattr(sound, "volume", lambda: 50)
+    monkeypatch.setattr(sound, "set_volume", lambda p: notes.append(("volume", p)) or p)
+    monkeypatch.setattr(sound, "mute", note("mute"))
+    monkeypatch.setattr(sound, "media", note("media", True))
+    monkeypatch.setattr(radio, "switch", note("radio"))
+    monkeypatch.setattr(radio, "hotspot", note("hotspot"))
+    monkeypatch.setattr(obs, "switch", note("obs", True))
+    monkeypatch.setattr(obs, "clip", note("clip"))
+    monkeypatch.setattr(brain, "ask", lambda *_: pytest.fail("real model"))
+    monkeypatch.setattr(apps, "_known", {name: f"id:{name}" for name in APPS})
+    monkeypatch.setattr(config, "PERSONAL", tmp_path)
+    monkeypatch.setattr(config, "FILE", tmp_path / "config.toml")
+    monkeypatch.setattr(actions, "SETTINGS", dict(config.DEFAULTS))
+    monkeypatch.setattr(later, "_waiting", {})
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("asked something"))
+    return notes
+
+
+APPS = ["Google Chrome", "OBS Studio", "Visual Studio Code", "Visual Studio Installer", "Steam"]
+APPS += ["Counter-Strike 2", "Grand Theft Auto V", "Spotify", "Word", "WordPad", "Hollow Knight"]
+WINDOWS = [
+    (1, "chrome.exe", "Steam sale - Google Chrome"),
+    (2, "obs64.exe", "OBS 30 - Profile: Untitled"),
+    (3, "Code.exe", "main.py - Visual Studio Code"),
+]

@@ -1,0 +1,59 @@
+# kardo
+
+Does what you say, in Hinglish, on Windows. [bolchaal](https://github.com/Anshuman-Singh-14/bolchaal)
+understands the sentence, and kardo carries it out.
+
+| You type | It does |
+|---|---|
+| `yt pe kesariya laga` | plays the first YouTube result in your browser |
+| `obs khol ke replay buffer chalu kar` | opens OBS and starts the replay buffer |
+| `clip kar le` | saves the clip |
+| `mera mail khol` | opens your mail in the browser |
+| `pc band kar do` | asks first, then shuts down |
+
+## Set up
+
+You need Python 3.12, [Ollama](https://ollama.com/download) and a finished bolchaal model in it.
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install -e .
+.\kardo --dry     # only shows what it would do
+.\kardo
+```
+
+**For clips and recording**, once in OBS: Tools, WebSocket Server Settings, turn on *Enable WebSocket
+server*, OK. And Settings, Output, turn on *Replay Buffer*. A clip is as long as the length set there. kardo
+reads the server's password from OBS's own settings file and uses it only on this PC.
+
+## Good to know
+
+- **It asks first** before shutdown, restart, sleep and closing apps. It never closes anything by force.
+- **Fixed list of actions:** the model picks an action and copies words from your sentence. It never writes
+  commands. An unknown action, or a detail you didn't say, does nothing.
+- **Spotify** only shows the search, you press play. Starting a song there needs Spotify's own web service.
+- **Timers, reminders and planned shutdowns** wait inside kardo, so keep its window open.
+- **Not built yet:** modes, finding files, image and zip actions, cleaning folders and undo.
+- `/clip_save` or `/open_app app=obs ; buffer_start` does actions directly, without the model.
+- The model runs on the CPU, so games keep the graphics card.
+- Everything you type is saved in `personal\logs`, only on your PC. YouTube, Google and Spotify see what you
+  search for there.
+
+## Your own settings
+
+Optional, in `personal\config.toml`:
+
+```toml
+music = "spotify"                 # when you don't say where. Normally youtube
+any_music = "lofi"                # when you don't say what
+
+[apps]
+gta = "Grand Theft Auto V"        # your word = the name in the Start menu
+
+[sites]
+"college portal" = "https://example.com/"
+```
+
+**Add an action:** write a function with `@do("name")` in `src/kardo/actions.py`.
+
+MIT licence.
