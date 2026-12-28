@@ -16,7 +16,7 @@ from tkinter import messagebox, ttk
 
 import comtypes
 
-from kardo import actions, apps, brain, config, later
+from kardo import actions, apps, brain, config, later, web
 from kardo.actions import short
 from kardo.cli import Kardo, copied
 from kardo.problem import Cant
@@ -25,6 +25,7 @@ from kardo.windows import TITLE
 DARK, LIGHT, SOFT, BLUE = "#1b1c20", "#f2f2f4", "#9a9ca5", "#3b82f6"
 STAY = 6000  # milliseconds that the pop-up stays
 ANSWER_WITHIN = 30  # seconds for yes or no. After that it is a no
+KEYS = "https://aistudio.google.com/apikey"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 SETTINGS_TEXT = """# kardo's settings. Remove the # in front of a line to use it, then restart it.
@@ -192,7 +193,7 @@ class Popup:
         self.box.lift()
         if self.timer:
             self.root.after_cancel(self.timer)
-        self.timer = None if stay else self.root.after(STAY, self.box.withdraw)
+        self.timer = None if stay else self.root.after(max(STAY, 70 * len(text)), self.box.withdraw)
 
 
 class Fix:
@@ -263,6 +264,60 @@ class Fix:
         self.app.learned()
 
 
+class Connect:
+    """Asks for a Gemini key. The key is never shown, logged or printed."""
+
+    def __init__(self, app: "App"):
+        self.app = app
+        box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
+        box.title("Gemini")
+        text = (
+            "Gemini answers what your model and this PC can't. Only those sentences are sent to "
+            "Google, with the date and time. On the free plan, Google may use them to improve its "
+            "products. Your key is encrypted by Windows and stays on this PC."
+        )
+        label = tk.Label(box, text=text, bg=DARK, fg=LIGHT, font=("Segoe UI", 10))
+        label.config(wraplength=460, justify="left")
+        label.pack(anchor="w", pady=(0, 10))
+        self.key = ttk.Entry(box, show="\u2022", font=("Segoe UI", 11))
+        self.key.pack(fill="x", pady=4)
+        self.result = tk.Label(box, bg=DARK, fg=SOFT, font=("Segoe UI", 10), wraplength=460)
+        self.result.pack(anchor="w")
+        row = tk.Frame(box, bg=DARK)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="Get a key", command=lambda: web.show(KEYS)).pack(side="left")
+        ttk.Button(row, text="Connect", command=self.connect).pack(side="right")
+        if app.kardo.gemini.key:
+            self.result.config(text="Connected.")
+            ttk.Button(row, text="Remove key", command=self.remove).pack(side="right", padx=8)
+        box.lift()
+        self.key.focus_force()
+
+    def connect(self) -> None:
+        key, app = self.key.get(), self.app
+        self.result.config(text="Checking with Google...")
+
+        def job() -> None:
+            try:
+                app.kardo.gemini.connect(key)
+                text = "Connected. You can close this."
+            except Cant as problem:
+                text = str(problem)
+            app.post("call", lambda: self.finished(text))
+
+        app.worker.jobs.put(job)
+
+    def finished(self, text: str) -> None:
+        self.app.show_gemini()
+        if self.box.winfo_exists():
+            self.key.delete(0, "end")
+            self.result.config(text=text)
+
+    def remove(self) -> None:
+        self.app.kardo.gemini.disconnect()
+        self.finished("Removed.")
+
+
 class App:
     def __init__(self, root: tk.Tk, kardo: Kardo):
         self.root, self.kardo = root, kardo
@@ -321,6 +376,8 @@ class App:
         bottom = ttk.Frame(root)
         bottom.pack(fill="x", pady=(10, 0))
         ttk.Button(bottom, text="Wrong? Fix it", command=self.fix_selected).pack(side="left")
+        self.gemini = ttk.Button(bottom, command=lambda: Connect(self))
+        self.gemini.pack(side="left", padx=(8, 0))
         self.practice = tk.BooleanVar(value=self.kardo.dry)
         ttk.Checkbutton(
             bottom, text="Only show, don't do", variable=self.practice, command=self.set_practice
@@ -328,9 +385,13 @@ class App:
         self.count = ttk.Label(bottom, foreground=SOFT)
         self.count.pack(side="right")
         self.learned()
+        self.show_gemini()
 
     def learned(self) -> None:
         self.count.config(text=f"{len(self.kardo.memory)} things learned from you")
+
+    def show_gemini(self) -> None:
+        self.gemini.config(text="Gemini: on" if self.kardo.gemini.key else "Connect Gemini")
 
     def set_practice(self) -> None:
         self.kardo.dry = self.practice.get()
@@ -373,7 +434,7 @@ class App:
             self.root.after(20_000, self.popup.box.withdraw)
         elif kind == "finished":
             self.last = value
-            result = value["why"] or ("only shown" if value["dry"] else "done")
+            result = value["why"] or ("only shown" if value["dry"] else value["said"])
             row = (value["text"], short(value["steps"]), result.split("\n")[0])
             self.records[self.list.insert("", 0, values=row)] = value
             text = self.popup.text.cget("text")

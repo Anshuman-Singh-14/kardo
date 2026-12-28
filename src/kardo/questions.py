@@ -14,6 +14,12 @@ NOT_FOR_GOOGLE = set(
 CALLS = {"oye", "bhai", "yaar", "yar", "kardo", "hey", "arre", "are", "abe", "bro", "sun"}
 
 
+def for_gemini(text: str) -> bool:
+    """Anything with a few words, but not "pc band mat kar": that asks for nothing at all."""
+    words = plain(text).split()
+    return len(words) > 1 and not {"mat", "dont"} & set(words) and "don't" not in text.lower()
+
+
 def question(text: str) -> str | None:
     """What to search for, or None if it isn't a question about the world."""
     words = text.strip(" ?.!").split()

@@ -18,6 +18,8 @@ DEFAULTS = {
     "any_music": "top hindi songs",  # what to play when you don't say what
     "mail": "https://mail.google.com/",
     "apps": {},  # your short names: gta = "Grand Theft Auto V"
+    "gemini_model": "gemini-3.5-flash-lite",  # small and quick, and has a free plan
+    "gemini_search": False,  # let Gemini search the web. Only with billing, so it can cost money
     "search_questions": True,  # search Google for a question that no action fits
     "bolchaal": "",  # bolchaal's folder. Then your corrections go into its next training
     "modes": {},  # what a mode does: gaming = "open_app app=obs ; buffer_start"

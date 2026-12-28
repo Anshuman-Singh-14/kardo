@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from kardo import actions, apps, brain, config, files, later, obs, radio, sound, windows
+from kardo import actions, apps, brain, config, files, gemini, later, obs, radio, sound, windows
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +43,7 @@ def did(monkeypatch, tmp_path):
     monkeypatch.setattr(windows, "known_folder", lambda name: tmp_path / "home" / name)
     monkeypatch.setattr(windows, "selected_files", lambda: [])
     monkeypatch.setattr(windows, "reveal", note("reveal"))
+    monkeypatch.setattr(gemini, "urlopen", lambda *_, **__: pytest.fail("real internet"))
     monkeypatch.setattr(files, "recycle", note("recycle", "Recycled."))
     monkeypatch.setattr(actions, "_files", [])
     monkeypatch.setattr(actions, "_undo", [])

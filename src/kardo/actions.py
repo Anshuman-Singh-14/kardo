@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kardo import apps, files, images, info, later, obs, radio, sound, web, when, windows
+from kardo.gemini import Gemini
 from kardo.problem import Cant
 from kardo.windows import plain
 
@@ -546,6 +547,23 @@ def set_reminder(text: str, when: str | None = None) -> str:
 @do("pc_info")
 def pc_info(about: str) -> str:
     return info.answer(about)
+
+
+# --- questions about anything else ---
+
+GEMINI: Gemini | None = None  # filled by cli.py
+
+
+@do("ask_gemini")
+def ask_gemini(question: str) -> str:
+    if not GEMINI or not GEMINI.key:
+        raise Cant("Gemini isn't connected. The button for it is in the kardo window.")
+    if said := GEMINI.answer(question):
+        return said
+    if not SETTINGS["search_questions"]:
+        raise Cant("That needs live information, which free Gemini can't look up.")
+    web.show(web.search(question))
+    return "That needs live information, so I opened a search."
 
 
 # --- no action ---

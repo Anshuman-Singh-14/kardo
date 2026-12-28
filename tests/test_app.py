@@ -52,7 +52,7 @@ def test_typing_does_it_and_shows_it(it, did, monkeypatch):
     it.send()
     until(it, lambda: texts(it))
     assert did == [("volume", 60)]
-    assert texts(it) == [("awaaz badha", "volume_up", "done")]
+    assert texts(it) == [("awaaz badha", "volume_up", "Volume 60%")]
     assert it.popup.text.cget("text") == "Volume 60%"
 
 
@@ -118,3 +118,15 @@ def test_the_settings_example_is_right():
     lines = app.SETTINGS_TEXT.splitlines()[3:]
     config.FILE.write_text("\n".join(line.removeprefix("# ") for line in lines))
     assert config.load()["modes"]["gaming"]
+
+
+def test_connecting_gemini(it, monkeypatch):
+    monkeypatch.setattr(it.kardo.gemini, "_call", lambda *_: {})
+    it.worker.start()
+    box = app.Connect(it)
+    box.key.insert(0, "made-up-key")
+    box.connect()
+    until(it, lambda: it.gemini.cget("text") == "Gemini: on")
+    assert box.key.get() == "" and it.kardo.gemini.key == "made-up-key"
+    box.remove()
+    assert it.gemini.cget("text") == "Connect Gemini"

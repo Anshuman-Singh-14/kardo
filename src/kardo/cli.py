@@ -17,9 +17,10 @@ from logloom import setup
 from kardo import actions, apps, brain, config, info, later
 from kardo.actions import direct
 from kardo.actions import short as show
+from kardo.gemini import Gemini
 from kardo.learn import Memory
 from kardo.problem import Cant
-from kardo.questions import question
+from kardo.questions import for_gemini, question
 from kardo.windows import TITLE, plain
 
 HELP = """Type a command, like:  yt pe kesariya laga
@@ -48,6 +49,9 @@ class Kardo:
         self.finished = lambda record: None  # the app shows these
         actions.SETTINGS.update(settings)
         self.memory = Memory(config.PERSONAL / "learned.json", settings["bolchaal"])
+        self.gemini = actions.GEMINI = Gemini(
+            config.PERSONAL / "gemini.key", settings["gemini_model"], settings["gemini_search"]
+        )
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
         self.guessed = False  # True if this was a question, and not a command
@@ -64,8 +68,11 @@ class Kardo:
             return [{"action": "pc_info", "about": word}]
         steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
         copied(text, steps)
-        if steps == [{"action": "none"}] and self.settings["search_questions"]:
-            if query := question(text):
+        if steps == [{"action": "none"}]:
+            if self.gemini.key and for_gemini(text):
+                self.guessed = True
+                return [{"action": "ask_gemini", "question": text}]
+            if self.settings["search_questions"] and (query := question(text)):
                 self.guessed = True
                 return [{"action": "web_search", "query": query}]
         return steps
@@ -75,7 +82,7 @@ class Kardo:
         text = self.memory.repair(heard) if spoken else heard
         if text != heard:
             print(f"  you mean: {text}")
-        meant, steps, done, why = [], [], [], None
+        meant, steps, done, why, message = [], [], [], None, ""
         try:
             meant = steps = self.understand(text)
             print(f"  = {show(steps)}")
@@ -103,7 +110,16 @@ class Kardo:
         self.log.info(result, heard=heard, text=text, steps=steps, done=done, why=why, dry=self.dry)
         if not why and not self.dry and not self.guessed:  # a guess is no good example
             self._learn(text, meant)
-        self.finished({"heard": heard, "text": text, "steps": meant, "why": why, "dry": self.dry})
+        self.finished(
+            {
+                "heard": heard,
+                "text": text,
+                "steps": meant,
+                "why": why,
+                "dry": self.dry,
+                "said": message,
+            }
+        )
         return not why
 
     def _learn(self, text: str, steps: list[dict]) -> None:

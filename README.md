@@ -50,6 +50,19 @@ uvx --python 3.12 --from ctranslate2 --with torch --with transformers ct2-transf
 
 - [earshot](https://github.com/Anshuman-Singh-14/earshot) handles the microphone. There is no wake word yet.
 
+## Gemini (optional)
+
+Click **Connect Gemini** in the window and paste a key from
+[Google AI Studio](https://aistudio.google.com/apikey). Then it answers what no action fits, like
+`black hole kya hota hai`, out loud if you asked by voice.
+
+- **What is sent:** only sentences your own model found no action in, with the date and time. Never questions about
+  your PC. On the free plan, Google may use them to improve its products.
+- **It only talks.** Gemini's answer is text and can't make kardo do anything.
+- **Live things** like weather and scores need Google's search, which the free plan doesn't include. For those kardo
+  opens a search page. With billing, `gemini_search = true` lets Gemini look them up. That can cost money.
+- **Your key** is encrypted by Windows for your account, in `personal\gemini.key`.
+
 ## It learns from you
 
 - **Click "Wrong? Fix it"** and say what it should have done. From then on that sentence works, at once.
@@ -65,8 +78,8 @@ uvx --python 3.12 --from ctranslate2 --with torch --with transformers ct2-transf
   commands. An unknown action, or a detail you didn't say, does nothing.
 - **Questions about your PC** are answered at once, offline and without a model: `battery kitni hai`, `volume`,
   `brightness`, `time`, `date`, `ram`, `cpu`, `gpu`, `storage`, `wifi`, the song that is playing, and timers.
-- **Other questions** that no action fits, like `aaj ka mausam kaisa hai`, open a Google search. `search_questions = false`
-  in the settings turns that off.
+- **Other questions**, like `aaj ka mausam kaisa hai`, open a Google search. `search_questions = false` in the
+  settings turns that off.
 - **Spotify** only shows the search, you press play. Starting a song there needs Spotify's own web service.
 - **Timers, reminders and planned shutdowns** wait inside kardo, so don't quit it.
 - **Your files are safe:** it never deletes or overwrites one. Images are copied to a new folder, and tidying
