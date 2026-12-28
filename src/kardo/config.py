@@ -18,6 +18,7 @@ DEFAULTS = {
     "any_music": "top hindi songs",  # what to play when you don't say what
     "mail": "https://mail.google.com/",
     "apps": {},  # your short names: gta = "Grand Theft Auto V"
+    "search_questions": True,  # search Google for a question that no action fits
     "bolchaal": "",  # bolchaal's folder. Then your corrections go into its next training
     "modes": {},  # what a mode does: gaming = "open_app app=obs ; buffer_start"
     "folders": {},  # your folders: "semester 6" = "D:/college/sem6"

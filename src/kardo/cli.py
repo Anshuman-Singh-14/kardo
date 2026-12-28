@@ -19,6 +19,7 @@ from kardo.actions import direct
 from kardo.actions import short as show
 from kardo.learn import Memory
 from kardo.problem import Cant
+from kardo.questions import question
 from kardo.windows import TITLE, plain
 
 HELP = """Type a command, like:  yt pe kesariya laga
@@ -49,15 +50,21 @@ class Kardo:
         self.memory = Memory(config.PERSONAL / "learned.json", settings["bolchaal"])
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
+        self.guessed = False  # True if this was only a question to search for
         self.before = ""  # the last command that worked, in case you say undo
 
     def understand(self, text: str) -> list[dict]:
+        self.guessed = False
         if text.startswith("/"):
             return direct(text)
         if steps := self.memory.answer(text):
             return steps
         steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
         copied(text, steps)
+        if steps == [{"action": "none"}] and self.settings["search_questions"]:
+            if query := question(text):
+                self.guessed = True
+                return [{"action": "web_search", "query": query}]
         return steps
 
     def handle(self, heard: str, spoken: bool = False) -> bool:
@@ -91,7 +98,7 @@ class Kardo:
             self.tell(why)
         result = "stopped" if why else "done"
         self.log.info(result, heard=heard, text=text, steps=steps, done=done, why=why, dry=self.dry)
-        if not why and not self.dry:
+        if not why and not self.dry and not self.guessed:  # a guess is no good example
             self._learn(text, meant)
         self.finished({"heard": heard, "text": text, "steps": meant, "why": why, "dry": self.dry})
         return not why
