@@ -1,7 +1,9 @@
 import pytest
 
 from kardo import actions, apps, brain, config, later, web, windows
-from kardo.cli import Kardo, direct, show
+from kardo.actions import direct
+from kardo.actions import short as show
+from kardo.cli import Kardo
 from kardo.problem import Cant
 
 

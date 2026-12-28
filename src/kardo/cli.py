@@ -1,6 +1,7 @@
 """Type a command, and it is done. Risky ones ask first.
 
 .\\kardo            opens the prompt
+.\\kardo --app      opens the app
 .\\kardo --voice    listens when you press the shortcut key
 .\\kardo --dry      only shows what would happen
 .\\kardo clip kar   does one command and stops
@@ -8,30 +9,21 @@
 
 import argparse
 import ctypes
+import subprocess
 import sys
 
 from logloom import setup
 
 from kardo import actions, apps, brain, config, later
 from kardo.actions import direct
+from kardo.actions import short as show
+from kardo.learn import Memory
 from kardo.problem import Cant
 from kardo.windows import TITLE, plain
 
 HELP = """Type a command, like:  yt pe kesariya laga
 /clip_save or /open_app app=obs  does an action directly, without the model.
 Empty line = stop."""
-
-
-def show(steps: list[dict]) -> str:
-    def one(step: dict) -> str:
-        details = [
-            f"{key}={', '.join(value) if isinstance(value, list) else value}"
-            for key, value in step.items()
-            if key != "action"
-        ]
-        return " ".join([str(step.get("action")), *details])
-
-    return " ; ".join(map(one, steps))
 
 
 def copied(text: str, steps: list[dict]) -> None:
@@ -51,20 +43,31 @@ def sure(text: str) -> bool:
 class Kardo:
     def __init__(self, settings: dict, dry: bool = False):
         self.settings, self.dry = settings, dry
-        self.sure, self.tell = sure, lambda text: print(f"  {text}")  # voice.py puts in its own
+        self.sure, self.tell = sure, lambda text: print(f"  {text}")  # voice and app use their own
+        self.finished = lambda record: None  # the app shows these
         actions.SETTINGS.update(settings)
+        self.memory = Memory(config.PERSONAL / "learned.json", settings["bolchaal"])
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
+        self.before = ""  # the last command that worked, in case you say undo
 
-    def handle(self, text: str) -> bool:
+    def understand(self, text: str) -> list[dict]:
+        if text.startswith("/"):
+            return direct(text)
+        if steps := self.memory.answer(text):
+            return steps
+        steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
+        copied(text, steps)
+        return steps
+
+    def handle(self, heard: str, spoken: bool = False) -> bool:
         """Understands one sentence and does it. True if everything worked."""
-        steps, done = [], []
+        text = self.memory.repair(heard) if spoken else heard
+        if text != heard:
+            print(f"  you mean: {text}")
+        meant, steps, done, why = [], [], [], None
         try:
-            if text.startswith("/"):
-                steps = direct(text)
-            else:
-                steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
-                copied(text, steps)
+            meant = steps = self.understand(text)
             print(f"  = {show(steps)}")
             if (whole := actions.expand(steps)) != steps:
                 steps = whole
@@ -81,15 +84,25 @@ class Kardo:
                 done.append(step["action"])
                 self.tell(message)
         except Cant as problem:
-            self.tell(str(problem))
-            self.log.info("stopped", text=text, steps=steps, done=done, why=str(problem))
-            return False
+            why = str(problem)
+            self.tell(why)
         except Exception as problem:  # one failed action must not end the program
-            self.tell(f"That didn't work: {type(problem).__name__}: {problem}")
-            self.log.info("failed", text=text, steps=steps, done=done, why=repr(problem))
-            return False
-        self.log.info("done", text=text, steps=steps, done=done, dry=self.dry)
-        return True
+            why = f"That didn't work: {type(problem).__name__}: {problem}"
+            self.tell(why)
+        result = "stopped" if why else "done"
+        self.log.info(result, heard=heard, text=text, steps=steps, done=done, why=why, dry=self.dry)
+        if not why and not self.dry:
+            self._learn(text, meant)
+        self.finished({"heard": heard, "text": text, "steps": meant, "why": why, "dry": self.dry})
+        return not why
+
+    def _learn(self, text: str, steps: list[dict]) -> None:
+        names = {step["action"] for step in steps}
+        if "undo" in names:
+            self.memory.wrong(self.before)
+        elif not names & {"none", "clarify"} and not text.startswith("/"):
+            self.memory.used(text, steps)
+            self.before = text
 
 
 def listen(kardo: Kardo) -> int:
@@ -111,9 +124,19 @@ def listen(kardo: Kardo) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="kardo", description="Does what you say, in Hinglish.")
     parser.add_argument("--dry", action="store_true", help="only show what would happen")
+    parser.add_argument("--app", action="store_true", help="open the app, without this window")
+    parser.add_argument("--install", action="store_true", help="put the app in the Start menu")
     parser.add_argument("--voice", action="store_true", help="talk to it with a shortcut key")
     parser.add_argument("words", nargs="*", help="one command. Leave it out for the prompt")
     options = parser.parse_args()
+    if options.app or options.install:
+        from kardo import app
+
+        if options.install:
+            print(app.install())
+        else:
+            subprocess.Popen(app.command())
+        return 0
     ctypes.windll.kernel32.SetConsoleTitleW(TITLE)
     kardo = None
     try:

@@ -55,6 +55,15 @@ def ask(text: str, model: str, use_gpu: bool) -> list[dict]:
     return read(reply)
 
 
+def warm(model: str, use_gpu: bool) -> None:
+    """Loads the model, so that your first command isn't slow."""
+    try:
+        ask("hello", model, use_gpu)
+    except Cant as problem:
+        if "no model" in str(problem):
+            raise
+
+
 def read(reply: str) -> list[dict]:
     """The steps in the model's reply. Numbers become text, like everywhere else."""
     try:

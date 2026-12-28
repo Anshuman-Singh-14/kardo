@@ -59,6 +59,11 @@ def check(step: dict) -> None:
             raise Cant(f"The answer for {name} has wrong details. Say it another way.")
 
 
+def details(name: str) -> list[str]:
+    """The details an action can have, like ["what", "where"]."""
+    return list(inspect.signature(ACTIONS[name].job).parameters)
+
+
 def question(step: dict) -> str | None:
     """What to ask before doing this, or None if it is harmless."""
     details = {key: value for key, value in step.items() if key != "action"}
@@ -78,6 +83,20 @@ def direct(line: str) -> list[dict]:
             step[key] = [v.strip() for v in value.split(",")] if key == "apps" else value
         steps.append(step)
     return steps
+
+
+def short(steps: list[dict]) -> str:
+    """The other way round."""
+
+    def one(step: dict) -> str:
+        details = [
+            f"{key}={', '.join(value) if isinstance(value, list) else value}"
+            for key, value in step.items()
+            if key != "action"
+        ]
+        return " ".join([str(step.get("action")), *details])
+
+    return " ; ".join(map(one, steps))
 
 
 def expand(steps: list[dict]) -> list[dict]:
@@ -144,7 +163,7 @@ def _power(kind: str, text: str | None) -> str:
     at = _time(text)
     later.plan(at, kind, lambda: windows.power(kind), power=True)
     can_undo(cancel_power)
-    return f"{kind} at {later.clock(at)}. Keep this window open. Say cancel to stop it."
+    return f"{kind} at {later.clock(at)}. Keep kardo open. Say cancel to stop it."
 
 
 def _ask_power(kind: str):
@@ -492,8 +511,13 @@ def clip_save(duration: str | None = None) -> str:
 # --- timers ---
 
 
-def _ring(text: str) -> None:
+def alarm(text: str) -> None:
+    """The app puts its own in place, which shows it on the screen."""
     print(f"\n  *** {text} ***")
+
+
+def _ring(text: str) -> None:
+    alarm(text)
     for _ in range(3):
         winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS)
 
@@ -504,7 +528,7 @@ def set_timer(duration: str) -> str:
         raise Cant(f"I'm not sure how long {duration} is. Say it like: 10 min.")
     at = when.moment(duration, datetime.now())
     later.plan(at, f"timer {duration}", lambda: _ring(f"{duration} are over"))
-    return f"Timer until {at:%H:%M:%S}. Keep this window open."
+    return f"Timer until {at:%H:%M:%S}. Keep kardo open."
 
 
 @do("set_reminder")
@@ -513,7 +537,7 @@ def set_reminder(text: str, when: str | None = None) -> str:
         raise Cant("When should I remind you? Say it like: 10 min baad paani peene ka yaad dilana.")
     at = _time(when)
     later.plan(at, f"reminder {text}", lambda: _ring(text))
-    return f"I'll remind you at {later.clock(at)}. Keep this window open."
+    return f"I'll remind you at {later.clock(at)}. Keep kardo open."
 
 
 # --- no action ---

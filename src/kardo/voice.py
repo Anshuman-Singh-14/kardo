@@ -185,25 +185,29 @@ class Talk:
         print(f"  heard: {answer or 'nothing'}")
         return is_yes(answer)
 
-    def run(self, handle: Callable[[str], bool]) -> None:
+    def once(self, handle: Callable[..., bool]) -> None:
+        """One command, from the beep to the answer."""
+        try:
+            sound = self.ears.listen(self.presses)
+            if sound is None:
+                self.tell(f"I heard nothing. The microphone is {self.ears.mic}.")
+                return
+            started = time.perf_counter()
+            text = self.ears.text(sound)
+            print(f"\n> {text}   ({time.perf_counter() - started:.1f} s)")
+            if text:
+                handle(text, spoken=True)
+            else:
+                self.tell("I didn't catch that.")
+        except Cant as problem:
+            self.tell(str(problem))
+        empty(self.presses)
+
+    def run(self, handle: Callable[..., bool]) -> None:
         """Until Ctrl+C."""
         while True:
             try:
                 self.presses.get(timeout=0.5)  # short, so that Ctrl+C works
             except queue.Empty:
                 continue
-            try:
-                sound = self.ears.listen(self.presses)
-                if sound is None:
-                    self.tell(f"I heard nothing. The microphone is {self.ears.mic}.")
-                    continue
-                started = time.perf_counter()
-                text = self.ears.text(sound)
-                print(f"\n> {text}   ({time.perf_counter() - started:.1f} s)")
-                if text:
-                    handle(text)
-                else:
-                    self.tell("I didn't catch that.")
-            except Cant as problem:
-                self.tell(str(problem))
-            empty(self.presses)
+            self.once(handle)
