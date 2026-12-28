@@ -8,6 +8,8 @@ from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 
+import comtypes
+import comtypes.client
 import psutil
 from PIL import ImageGrab
 
@@ -48,8 +50,52 @@ def lock() -> None:
         raise Cant("Windows refused to lock.")
 
 
+FOLDER_IDS = {
+    "Downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+    "Desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+    "Documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
+    "Pictures": "{33E28130-4E1E-4676-835A-98395C3BC3BB}",
+    "Videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}",
+    "Music": "{4BD8D571-6D19-48D3-BE97-422220080E43}",
+    "Screenshots": "{B7BEDE81-DF94-4682-A7D8-57A52620B86F}",
+}
+
+
+def known_folder(name: str) -> Path:
+    """Where Windows really keeps it. OneDrive often moves Desktop, Documents and Pictures."""
+    where = ctypes.c_wchar_p()
+    code = ctypes.WinDLL("shell32").SHGetKnownFolderPath(
+        ctypes.byref(comtypes.GUID(FOLDER_IDS[name])), 0, None, ctypes.byref(where)
+    )
+    path = Path(where.value) if code == 0 and where.value else Path.home() / name
+    ctypes.WinDLL("ole32").CoTaskMemFree(where)
+    return path
+
+
+def selected_files() -> list[Path]:
+    """What is selected in the open File Explorer window."""
+    explorer = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
+    chosen = []
+    for number in range(explorer.Count):
+        try:
+            items = explorer.Item(number).Document.SelectedItems()
+            paths = [Path(items.Item(i).Path) for i in range(items.Count)]
+        except (OSError, AttributeError):  # COMError: a window that isn't a normal folder
+            continue
+        if paths := [path for path in paths if path.exists()]:
+            chosen.append(paths)
+    if len(chosen) > 1:
+        raise Cant("Files are selected in more than one File Explorer window. Keep only one.")
+    return chosen[0] if chosen else []
+
+
+def reveal(path: Path) -> None:
+    """Opens File Explorer with this file selected. It doesn't open the file."""
+    subprocess.Popen(f'explorer /select,"{path}"')  # a Windows file name can't have a quote in it
+
+
 def screenshot() -> Path:
-    folder = Path.home() / "Pictures" / "Screenshots"
+    folder = known_folder("Screenshots")
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"kardo {datetime.now():%Y-%m-%d %H%M%S}.png"
     ImageGrab.grab().save(path)

@@ -15,6 +15,8 @@ DEFAULTS = {
     "any_music": "top hindi songs",  # what to play when you don't say what
     "mail": "https://mail.google.com/",
     "apps": {},  # your short names: gta = "Grand Theft Auto V"
+    "modes": {},  # what a mode does: gaming = "open_app app=obs ; buffer_start"
+    "folders": {},  # your folders: "semester 6" = "D:/college/sem6"
     "sites": {},  # your sites: "college portal" = "https://..."
 }
 

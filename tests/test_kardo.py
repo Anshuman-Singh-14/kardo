@@ -59,7 +59,8 @@ def test_dry_does_nothing(say, did):
     "short",
     [
         "format_disk",
-        "zip_files files=photos",  # not built yet
+        "zip_files files=photos",  # nothing is selected
+        "start_mode mode=photos",  # not set up
         "open_app",
         "volume_up app=x",
         "volume_set level=5 ; explode",  # the first step must not run either

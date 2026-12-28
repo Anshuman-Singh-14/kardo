@@ -8,12 +8,15 @@ import inspect
 import re
 import time
 import winsound
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
-from kardo import apps, later, obs, radio, sound, web, when, windows
+from kardo import apps, files, images, later, obs, radio, sound, web, when, windows
 from kardo.problem import Cant
+from kardo.windows import plain
 
 
 @dataclass(frozen=True)
@@ -23,10 +26,11 @@ class Action:
 
 
 ACTIONS: dict[str, Action] = {}
-NOT_YET = {"start_mode", "find_file", "resize_images", "convert_images", "zip_files"}
-NOT_YET |= {"clean_folder", "undo"}
 SETTINGS: dict = {}  # filled by cli.py
 _obs_opened = 0.0
+_files: list[Path] = []  # what the step before found or made, for "resize them and zip them"
+_undo: list[tuple[str, Callable[[], str] | None]] = []  # what was done, and how to take it back
+_back: Callable[[], str] | None = None
 
 
 def do(name: str, ask: Callable[..., str] | None = None):
@@ -40,8 +44,8 @@ def do(name: str, ask: Callable[..., str] | None = None):
 def check(step: dict) -> None:
     """Refuses anything with an unknown name or wrong details, before the first step runs."""
     name = step.get("action")
-    if name in NOT_YET:
-        raise Cant(f"I understood {name}, but I can't do that one yet.")
+    if name == "start_mode":
+        raise Cant("A mode can't start another mode.")
     if name not in ACTIONS:
         raise Cant(f"I don't know the action {name}.")
     details = {key: value for key, value in step.items() if key != "action"}
@@ -62,9 +66,54 @@ def question(step: dict) -> str | None:
     return ask(**details) if ask else None
 
 
+def direct(line: str) -> list[dict]:
+    """Reads "/open_app app=obs ; buffer_start", the short way bolchaal writes answers."""
+    steps = []
+    for part in line.removeprefix("/").split(";"):
+        name, _, rest = part.strip().partition(" ")
+        pieces = re.split(r"(?:^|\s)([a-z]+)=", rest)
+        step: dict = {"action": name}
+        for key, value in zip(pieces[1::2], pieces[2::2]):
+            value = value.strip()
+            step[key] = [v.strip() for v in value.split(",")] if key == "apps" else value
+        steps.append(step)
+    return steps
+
+
+def expand(steps: list[dict]) -> list[dict]:
+    """Puts the steps of a mode, from personal/config.toml, in place of start_mode."""
+    whole = []
+    for step in steps:
+        if step.get("action") != "start_mode":
+            whole.append(step)
+            continue
+        said = plain(str(step.get("mode", ""))).removesuffix(" mode")
+        modes = {plain(name): short for name, short in SETTINGS["modes"].items()}
+        if not isinstance(short := modes.get(said), str) or not short.strip():
+            raise Cant(f"The mode {said} isn't set up yet. README.md shows how, under modes.")
+        whole += direct(short)
+    return whole
+
+
+def start() -> None:
+    """A new sentence: "them" no longer means the files of the last one."""
+    _files.clear()
+
+
 def run(step: dict) -> str:
+    global _back
     details = {key: value for key, value in step.items() if key != "action"}
-    return ACTIONS[step["action"]].job(**details)
+    _back = None
+    message = ACTIONS[step["action"]].job(**details)
+    if step["action"] not in ("undo", "none", "clarify"):
+        _undo.append((step["action"], _back))
+    return message
+
+
+def can_undo(back: Callable[[], str]) -> None:
+    """An action calls this to say how to take it back."""
+    global _back
+    _back = back
 
 
 def percent(text: str) -> int:
@@ -94,6 +143,7 @@ def _power(kind: str, text: str | None) -> str:
         return "OK."
     at = _time(text)
     later.plan(at, kind, lambda: windows.power(kind), power=True)
+    can_undo(cancel_power)
     return f"{kind} at {later.clock(at)}. Keep this window open. Say cancel to stop it."
 
 
@@ -131,19 +181,31 @@ def lock_pc() -> str:
 # --- sound and screen ---
 
 
+def _volume(level: int) -> str:
+    before = sound.volume()
+    can_undo(lambda: _volume(before))
+    return f"Volume {sound.set_volume(level)}%"
+
+
+def _brightness(level: int) -> str:
+    before = windows.brightness()
+    can_undo(lambda: _brightness(before))
+    return f"Brightness {windows.set_brightness(level)}%"
+
+
 @do("volume_up")
 def volume_up(amount: str = "10") -> str:
-    return f"Volume {sound.set_volume(sound.volume() + percent(amount))}%"
+    return _volume(sound.volume() + percent(amount))
 
 
 @do("volume_down")
 def volume_down(amount: str = "10") -> str:
-    return f"Volume {sound.set_volume(sound.volume() - percent(amount))}%"
+    return _volume(sound.volume() - percent(amount))
 
 
 @do("volume_set")
 def volume_set(level: str) -> str:
-    return f"Volume {sound.set_volume(percent(level))}%"
+    return _volume(percent(level))
 
 
 @do("volume_mute")
@@ -160,22 +222,98 @@ def volume_unmute() -> str:
 
 @do("brightness_up")
 def brightness_up(amount: str = "10") -> str:
-    return f"Brightness {windows.set_brightness(windows.brightness() + percent(amount))}%"
+    return _brightness(windows.brightness() + percent(amount))
 
 
 @do("brightness_down")
 def brightness_down(amount: str = "10") -> str:
-    return f"Brightness {windows.set_brightness(windows.brightness() - percent(amount))}%"
+    return _brightness(windows.brightness() - percent(amount))
 
 
 @do("brightness_set")
 def brightness_set(level: str) -> str:
-    return f"Brightness {windows.set_brightness(percent(level))}%"
+    return _brightness(percent(level))
 
 
 @do("screenshot")
 def screenshot() -> str:
     return f"Saved {windows.screenshot()}"
+
+
+# --- files. Nothing is ever deleted or overwritten. ---
+
+
+@do("find_file")
+def find_file(description: str) -> str:
+    found = files.find(description, SETTINGS["folders"])
+    _files[:] = found[:1]
+    windows.reveal(found[0])
+    more = f"\n  {len(found) - 5} more." if len(found) > 5 else ""
+    return "Newest first:" + "".join(f"\n    {path}" for path in found[:5]) + more
+
+
+def _made(folder: Path, made: list[Path], failed: list[str]) -> str:
+    _files[:] = made
+    can_undo(lambda: files.recycle(folder))
+    skipped = f" Skipped {len(failed)}: {', '.join(failed[:5])}." if failed else ""
+    return f"{len(made)} images saved in {folder}. The originals are unchanged.{skipped}"
+
+
+@do("resize_images")
+def resize_images(files: str | None = None, size: str = "50%") -> str:
+    return _made(*images.resize(_pick(files, images=True), size))
+
+
+@do("convert_images")
+def convert_images(format: str, files: str | None = None) -> str:
+    return _made(*images.convert(_pick(files, images=True), format))
+
+
+@do("zip_files")
+def zip_files(files: str | None = None) -> str:
+    made = _zip(_pick(files, images=False))
+    _files[:] = [made]
+    return f"Saved {made}"
+
+
+def _pick(text: str | None, images: bool) -> list[Path]:
+    return files.pick(text, list(_files), SETTINGS["folders"], images)
+
+
+def _zip(paths: list[Path]) -> Path:
+    made = files.zip_up(paths)
+    can_undo(lambda: files.recycle(made))
+    return made
+
+
+def _ask_clean(folder: str) -> str:
+    place = files.to_clean(folder, SETTINGS["folders"])
+    if not (moves := files.plan(place)):
+        raise Cant(f"{place} has no loose files, it's already tidy.")
+    kinds = Counter(new.parent.name for _, new in moves)
+    text = "".join(f"\n    {count} to {kind}" for kind, count in kinds.most_common())
+    return f"Sort the {len(moves)} loose files in {place} into folders? Nothing is deleted.{text}"
+
+
+@do("clean_folder", _ask_clean)
+def clean_folder(folder: str) -> str:
+    moves = files.plan(files.to_clean(folder, SETTINGS["folders"]))
+    done = files.move(moves)
+    can_undo(lambda: files.move_back(done))
+    left = f" {len(moves) - len(done)} are in use and stayed." if len(done) < len(moves) else ""
+    return f"Sorted {len(done)} files.{left} Say undo to put them back."
+
+
+@do("undo")
+def undo() -> str:
+    if not _undo:
+        raise Cant("There is nothing to undo since kardo was opened.")
+    name, back = _undo[-1]
+    if back is None:
+        raise Cant(f"The last thing was {name}. I can't undo that one.")
+    message = back()
+    _undo.pop()
+    return message
 
 
 # --- connections ---

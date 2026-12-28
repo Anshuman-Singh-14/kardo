@@ -9,6 +9,9 @@ understands the sentence, and kardo carries it out.
 | `obs khol ke replay buffer chalu kar` | opens OBS and starts the replay buffer |
 | `clip kar le` | saves the clip |
 | `mera mail khol` | opens your mail in the browser |
+| `resume wali pdf dhundo` | shows the file in File Explorer |
+| `ye photos 50% kar ke zip kar do` | makes smaller copies of the selected photos and zips them |
+| `downloads saaf kar do` | asks first, then sorts the loose files into folders |
 | `pc band kar do` | asks first, then shuts down |
 
 ## Set up
@@ -33,7 +36,13 @@ reads the server's password from OBS's own settings file and uses it only on thi
   commands. An unknown action, or a detail you didn't say, does nothing.
 - **Spotify** only shows the search, you press play. Starting a song there needs Spotify's own web service.
 - **Timers, reminders and planned shutdowns** wait inside kardo, so keep its window open.
-- **Not built yet:** modes, finding files, image and zip actions, cleaning folders and undo.
+- **Your files are safe:** it never deletes or overwrites one. Images are copied to a new folder, and tidying
+  only moves loose files into folders like Images and Documents.
+- **Which files?** Select them in File Explorer and say `ye photos`, or say a folder or name:
+  `downloads wali images`. At most 300 at once.
+- **Undo** takes back the last file change, tidying, volume, brightness or planned shutdown, until you close
+  kardo. New files go to the Recycle Bin.
+- **Images:** HEIC photos and moving GIFs don't work.
 - `/clip_save` or `/open_app app=obs ; buffer_start` does actions directly, without the model.
 - The model runs on the CPU, so games keep the graphics card.
 - Everything you type is saved in `personal\logs`, only on your PC. YouTube, Google and Spotify see what you
@@ -49,6 +58,13 @@ any_music = "lofi"                # when you don't say what
 
 [apps]
 gta = "Grand Theft Auto V"        # your word = the name in the Start menu
+
+[modes]                           # what "gaming mode laga" does
+gaming = "open_app app=obs ; buffer_start ; volume_set level=60"
+padhai = "volume_mute ; open_app app=vs code"
+
+[folders]                         # more folders to search and tidy
+"semester 6" = "D:/college/sem6"
 
 [sites]
 "college portal" = "https://example.com/"

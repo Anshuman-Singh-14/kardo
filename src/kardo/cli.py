@@ -7,32 +7,18 @@
 
 import argparse
 import ctypes
-import re
 import sys
 
 from logloom import setup
 
 from kardo import actions, apps, brain, config, later
+from kardo.actions import direct
 from kardo.problem import Cant
 from kardo.windows import TITLE, plain
 
 HELP = """Type a command, like:  yt pe kesariya laga
 /clip_save or /open_app app=obs  does an action directly, without the model.
 Empty line = stop."""
-
-
-def direct(line: str) -> list[dict]:
-    """Reads "/open_app app=obs ; buffer_start", the short way bolchaal writes answers."""
-    steps = []
-    for part in line.removeprefix("/").split(";"):
-        name, _, rest = part.strip().partition(" ")
-        pieces = re.split(r"(?:^|\s)([a-z]+)=", rest)
-        step: dict = {"action": name}
-        for key, value in zip(pieces[1::2], pieces[2::2]):
-            value = value.strip()
-            step[key] = [v.strip() for v in value.split(",")] if key == "apps" else value
-        steps.append(step)
-    return steps
 
 
 def show(steps: list[dict]) -> str:
@@ -78,8 +64,12 @@ class Kardo:
                 steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
                 copied(text, steps)
             print(f"  = {show(steps)}")
+            if (whole := actions.expand(steps)) != steps:
+                steps = whole
+                print(f"  = {show(steps)}")
             for step in steps:
                 actions.check(step)
+            actions.start()
             for step in steps:
                 if self.dry:
                     continue
