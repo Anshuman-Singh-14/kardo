@@ -11,6 +11,9 @@ FILE = PERSONAL / "config.toml"
 DEFAULTS = {
     "model": "bolchaal",
     "use_gpu": False,  # the CPU needs about a second, and games keep the whole graphics card
+    "key": "ctrl+alt+k",  # press it, then speak
+    "mic": "",  # part of a microphone's name. Empty = the one Windows uses
+    "speak": True,  # say the answers out loud when you talk to it
     "music": "youtube",  # where to play when you don't say it: youtube or spotify
     "any_music": "top hindi songs",  # what to play when you don't say what
     "mail": "https://mail.google.com/",

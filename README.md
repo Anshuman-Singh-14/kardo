@@ -29,6 +29,26 @@ uv pip install -e .
 server*, OK. And Settings, Output, turn on *Replay Buffer*. A clip is as long as the length set there. kardo
 reads the server's password from OBS's own settings file and uses it only on this PC.
 
+## Talk to it
+
+```powershell
+.\kardo --voice          # add --dry to only see what it understood
+```
+
+Press `ctrl+alt+k`, even inside a game, wait for the beep and speak. It stops when you do. It asks about risky
+things out loud, and only a clear "haan" or "yes" counts.
+
+- The microphone is on only between the two beeps, and recordings are never saved. The words are, in `personal\logs`.
+- It takes about 3 seconds after you stop, on the processor. Needs about 1 GB of RAM.
+- Speech becomes text with [Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)
+  by Oriserve (Apache 2.0). Get it once, a 1.6 GB download:
+
+```powershell
+uvx --python 3.12 --from ctranslate2 --with torch --with transformers ct2-transformers-converter --model Oriserve/Whisper-Hindi2Hinglish-Apex --revision f3214eed20b4e4d4144e739982d911f87b9cb223 --quantization int8 --copy_files tokenizer.json preprocessor_config.json --output_dir personal\speech
+```
+
+- [earshot](https://github.com/Anshuman-Singh-14/earshot) handles the microphone. There is no wake word yet.
+
 ## Good to know
 
 - **It asks first** before shutdown, restart, sleep and closing apps. It never closes anything by force.
@@ -53,6 +73,9 @@ reads the server's password from OBS's own settings file and uses it only on thi
 Optional, in `personal\config.toml`:
 
 ```toml
+key = "ctrl+alt+k"                # the shortcut for talking
+mic = "microphone array"          # part of a microphone's name. Normally the one Windows uses
+speak = true                      # say the answers out loud
 music = "spotify"                 # when you don't say where. Normally youtube
 any_music = "lofi"                # when you don't say what
 

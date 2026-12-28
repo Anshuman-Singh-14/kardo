@@ -1,6 +1,7 @@
 """Type a command, and it is done. Risky ones ask first.
 
 .\\kardo            opens the prompt
+.\\kardo --voice    listens when you press the shortcut key
 .\\kardo --dry      only shows what would happen
 .\\kardo clip kar   does one command and stops
 """
@@ -50,6 +51,7 @@ def sure(text: str) -> bool:
 class Kardo:
     def __init__(self, settings: dict, dry: bool = False):
         self.settings, self.dry = settings, dry
+        self.sure, self.tell = sure, lambda text: print(f"  {text}")  # voice.py puts in its own
         actions.SETTINGS.update(settings)
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
@@ -73,26 +75,43 @@ class Kardo:
             for step in steps:
                 if self.dry:
                     continue
-                if (ask := actions.question(step)) and not sure(ask):
+                if (ask := actions.question(step)) and not self.sure(ask):
                     raise Cant("OK, stopped.")
                 message = actions.run(step)
                 done.append(step["action"])
-                print(f"  {message}")
+                self.tell(message)
         except Cant as problem:
-            print(f"  {problem}")
+            self.tell(str(problem))
             self.log.info("stopped", text=text, steps=steps, done=done, why=str(problem))
             return False
         except Exception as problem:  # one failed action must not end the program
-            print(f"  That didn't work: {type(problem).__name__}: {problem}")
+            self.tell(f"That didn't work: {type(problem).__name__}: {problem}")
             self.log.info("failed", text=text, steps=steps, done=done, why=repr(problem))
             return False
         self.log.info("done", text=text, steps=steps, done=done, dry=self.dry)
         return True
 
 
+def listen(kardo: Kardo) -> int:
+    from kardo import voice  # only here, because the speech parts take a while to load
+
+    settings = kardo.settings
+    print("Loading the speech model...")
+    ears = voice.Ears(config.PERSONAL / "speech", settings["mic"])
+    presses = voice.watch_key(settings["key"])
+    talk = voice.Talk(ears, voice.Mouth(settings["speak"]), presses)
+    kardo.sure, kardo.tell = talk.sure, talk.tell
+    print(f"Microphone: {ears.mic}")
+    print(f"Ready. Press {settings['key']}, wait for the beep and speak. Ctrl+C = stop.")
+    print("DRY RUN: nothing is carried out." if kardo.dry else "")
+    talk.run(kardo.handle)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="kardo", description="Does what you say, in Hinglish.")
     parser.add_argument("--dry", action="store_true", help="only show what would happen")
+    parser.add_argument("--voice", action="store_true", help="talk to it with a shortcut key")
     parser.add_argument("words", nargs="*", help="one command. Leave it out for the prompt")
     options = parser.parse_args()
     ctypes.windll.kernel32.SetConsoleTitleW(TITLE)
@@ -106,6 +125,8 @@ def main() -> int:
                 input(f"  Waiting: {', '.join(later.waiting())}. Enter = cancel and stop. ")
             return 0 if good else 1
         apps.installed()
+        if options.voice:
+            return listen(kardo)
         print(HELP + ("\nDRY RUN: nothing is carried out." if options.dry else ""))
         while True:
             line = input("\n> ").strip()
