@@ -25,6 +25,27 @@ def mute(on: bool) -> None:
     _speakers().SetMute(on, None)
 
 
+def muted() -> bool:
+    return bool(_speakers().GetMute())
+
+
+def playing() -> str | None:
+    """The title and artist of what is playing, in any app or browser tab."""
+
+    async def go() -> str | None:
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+        )
+
+        session = (await Manager.request_async()).get_current_session()
+        if not session:
+            return None
+        song = await session.try_get_media_properties_async()
+        return " by ".join(part for part in (song.title, song.artist) if part) or None
+
+    return asyncio.run(go())
+
+
 def media(what: str) -> bool:
     """what: play, pause, skip_next or skip_previous. False when nothing is open that can play."""
 

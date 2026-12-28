@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from kardo import apps, files, images, later, obs, radio, sound, web, when, windows
+from kardo import apps, files, images, info, later, obs, radio, sound, web, when, windows
 from kardo.problem import Cant
 from kardo.windows import plain
 
@@ -538,6 +538,14 @@ def set_reminder(text: str, when: str | None = None) -> str:
     at = _time(when)
     later.plan(at, f"reminder {text}", lambda: _ring(text))
     return f"I'll remind you at {later.clock(at)}. Keep kardo open."
+
+
+# --- questions about this PC ---
+
+
+@do("pc_info")
+def pc_info(about: str) -> str:
+    return info.answer(about)
 
 
 # --- no action ---

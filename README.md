@@ -63,7 +63,9 @@ uvx --python 3.12 --from ctranslate2 --with torch --with transformers ct2-transf
 - **It asks first** before shutdown, restart, sleep and closing apps. It never closes anything by force.
 - **Fixed list of actions:** the model picks an action and copies words from your sentence. It never writes
   commands. An unknown action, or a detail you didn't say, does nothing.
-- **Questions** that no action fits, like `aaj ka mausam kaisa hai`, open a Google search. `search_questions = false`
+- **Questions about your PC** are answered at once, offline and without a model: `battery kitni hai`, `volume`,
+  `brightness`, `time`, `date`, `ram`, `cpu`, `gpu`, `storage`, `wifi`, the song that is playing, and timers.
+- **Other questions** that no action fits, like `aaj ka mausam kaisa hai`, open a Google search. `search_questions = false`
   in the settings turns that off.
 - **Spotify** only shows the search, you press play. Starting a song there needs Spotify's own web service.
 - **Timers, reminders and planned shutdowns** wait inside kardo, so don't quit it.

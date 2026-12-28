@@ -14,7 +14,7 @@ import sys
 
 from logloom import setup
 
-from kardo import actions, apps, brain, config, later
+from kardo import actions, apps, brain, config, info, later
 from kardo.actions import direct
 from kardo.actions import short as show
 from kardo.learn import Memory
@@ -50,7 +50,7 @@ class Kardo:
         self.memory = Memory(config.PERSONAL / "learned.json", settings["bolchaal"])
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
-        self.guessed = False  # True if this was only a question to search for
+        self.guessed = False  # True if this was a question, and not a command
         self.before = ""  # the last command that worked, in case you say undo
 
     def understand(self, text: str) -> list[dict]:
@@ -59,6 +59,9 @@ class Kardo:
             return direct(text)
         if steps := self.memory.answer(text):
             return steps
+        if word := info.topic(text):
+            self.guessed = True  # bolchaal has no such action, and doesn't need one
+            return [{"action": "pc_info", "about": word}]
         steps = brain.ask(text, self.settings["model"], self.settings["use_gpu"])
         copied(text, steps)
         if steps == [{"action": "none"}] and self.settings["search_questions"]:
