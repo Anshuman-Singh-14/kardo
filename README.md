@@ -39,7 +39,7 @@ reads the server's password from OBS's own settings file and uses it only on thi
 Press `ctrl+alt+k`, even inside a game, wait for the beep and speak. It stops when you do. It asks about risky
 things out loud, and only a clear "haan" or "yes", or a click, counts. `.\kardo --voice` does the same in a terminal.
 
-- The microphone is on only between the two beeps, and recordings are never saved. The words are, in `personal\logs`.
+- With the key, the microphone is on only between the two beeps. In every case, recordings are never saved. The words are, in `personal\logs`.
 - It takes about 3 seconds after you stop, on the processor. Needs about 1 GB of RAM.
 - Speech becomes text with [Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)
   by Oriserve (Apache 2.0). Get it once, a 1.6 GB download:
@@ -48,7 +48,7 @@ things out loud, and only a clear "haan" or "yes", or a click, counts. `.\kardo 
 uvx --python 3.12 --from ctranslate2 --with torch --with transformers ct2-transformers-converter --model Oriserve/Whisper-Hindi2Hinglish-Apex --revision f3214eed20b4e4d4144e739982d911f87b9cb223 --quantization int8 --copy_files tokenizer.json preprocessor_config.json --output_dir personal\speech
 ```
 
-- [earshot](https://github.com/Anshuman-Singh-14/earshot) handles the microphone. There is no wake word yet.
+- [earshot](https://github.com/Anshuman-Singh-14/earshot) handles the microphone. It also hears the wake word.
 
 ## Gemini (optional)
 
@@ -62,6 +62,24 @@ Click **Connect Gemini** in the window and paste a key from
 - **Live things** like weather and scores need Google's search, which the free plan doesn't include. For those kardo
   opens a search page. With billing, `gemini_search = true` lets Gemini look them up. That can cost money.
 - **Your key** is encrypted by Windows for your account, in `personal\gemini.key`.
+
+## Hands-free, only for your voice
+
+Open **Voices** and click **Record my voice**. kardo asks to download a 26 MB voice model once. You read 4 sentences and
+say your wake word 6 times. Then `oye kardo, volume kam kar` works without touching anything.
+
+- **Your own wake word:** change it in the same window and record again. Use two words or more. `kardo` alone sounds
+  like "kar do".
+- **Only people you allow.** A new voice that says the wake word gets its own profile, ignored until you allow it. You
+  can also add people yourself. An ignored voice is never turned into text.
+- **People you allow** can't do anything risky, like shutting down, closing apps or tidying folders.
+- **Profiles improve** each time somebody is recognised clearly. If kardo isn't sure who it is, it does nothing.
+- **It is no lock.** A recording of you, or a very similar voice, can fool it. The shortcut key works for anyone at the
+  PC. If two people talk at once, it can't separate them.
+- **The microphone stays on** while hands-free is ticked. Sound is kept for a few seconds in memory and never saved.
+  Profiles are only numbers, in `personal\people.json`. Tell people before you keep a profile of their voice.
+- The voice model is [WeSpeaker ResNet34-LM](https://github.com/wenet-e2e/wespeaker), from the
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) downloads.
 
 ## It learns from you
 

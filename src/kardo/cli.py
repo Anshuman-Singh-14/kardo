@@ -77,8 +77,11 @@ class Kardo:
                 return [{"action": "web_search", "query": query}]
         return steps
 
-    def handle(self, heard: str, spoken: bool = False) -> bool:
-        """Understands one sentence and does it. True if everything worked."""
+    def handle(self, heard: str, spoken: bool = False, guest: str = "") -> bool:
+        """Understands one sentence and does it. True if everything worked.
+
+        guest = the name of somebody who isn't the owner. They can't do anything risky.
+        """
         text = self.memory.repair(heard) if spoken else heard
         if text != heard:
             print(f"  you mean: {text}")
@@ -91,6 +94,8 @@ class Kardo:
                 print(f"  = {show(steps)}")
             for step in steps:
                 actions.check(step)
+            if guest and any(actions.ACTIONS[step["action"]].risky for step in steps):
+                raise Cant("Only the owner can do that.")
             actions.start()
             for step in steps:
                 if self.dry:
@@ -107,8 +112,18 @@ class Kardo:
             why = f"That didn't work: {type(problem).__name__}: {problem}"
             self.tell(why)
         result = "stopped" if why else "done"
-        self.log.info(result, heard=heard, text=text, steps=steps, done=done, why=why, dry=self.dry)
-        if not why and not self.dry and not self.guessed:  # a guess is no good example
+        self.log.info(
+            result,
+            heard=heard,
+            text=text,
+            steps=steps,
+            done=done,
+            why=why,
+            dry=self.dry,
+            guest=guest,
+        )
+        # A guess is no good example, and a guest doesn't talk like you.
+        if not why and not self.dry and not self.guessed and not guest:
             self._learn(text, meant)
         self.finished(
             {
@@ -118,6 +133,7 @@ class Kardo:
                 "why": why,
                 "dry": self.dry,
                 "said": message,
+                "guest": guest,
             }
         )
         return not why

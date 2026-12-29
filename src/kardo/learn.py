@@ -110,17 +110,17 @@ class Memory:
         return [(item["text"], item["steps"]) for item in [*self.data["answers"].values(), *often]]
 
     def _save(self) -> None:
-        _write(self.file, json.dumps(self.data, ensure_ascii=False, indent=1))
+        write(self.file, json.dumps(self.data, ensure_ascii=False, indent=1))
         if self.bolchaal and Path(self.bolchaal).is_dir():
             from kardo.actions import short
 
             lines = ["# Written by kardo from your corrections. Private."]
             for text, steps in self.examples():
                 lines += ["", f"[{short(steps)}]", text]
-            _write(Path(self.bolchaal) / "personal" / "learned.txt", "\n".join(lines) + "\n")
+            write(Path(self.bolchaal) / "personal" / "learned.txt", "\n".join(lines) + "\n")
 
 
-def _write(path: Path, text: str) -> None:
+def write(path: Path, text: str) -> None:
     """All or nothing, so that a crash can't leave half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")

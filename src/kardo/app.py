@@ -12,18 +12,22 @@ import threading
 import tkinter as tk
 import winreg
 from collections.abc import Callable
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import comtypes
 
-from kardo import actions, apps, brain, config, later, web
+from kardo import actions, apps, brain, config, later, sound, web
 from kardo.actions import short
 from kardo.cli import Kardo, copied
+from kardo.handsfree import HandsFree, Wake
+from kardo.people import ALLOWED, IGNORED, OWNER, People, Printer, download
+from kardo.people import MODEL as VOICE_MODEL
 from kardo.problem import Cant
 from kardo.windows import TITLE
 
 DARK, LIGHT, SOFT, BLUE = "#1b1c20", "#f2f2f4", "#9a9ca5", "#3b82f6"
-STAY = 6000  # milliseconds that the pop-up stays
+GREEN, ORANGE, CARD = "#22c55e", "#f59e0b", "#2a2c35"
+STAY = 8000  # milliseconds that the pop-up stays
 ANSWER_WITHIN = 30  # seconds for yes or no. After that it is a no
 KEYS = "https://aistudio.google.com/apikey"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -50,24 +54,78 @@ class Worker(threading.Thread):
         self.clicked: queue.Queue = queue.Queue()
         self.presses: queue.Queue = queue.Queue()
         self.talk = None
-        self.spoken = False
+        self.spoken = self.stopped = False
+        self.people = People(config.PERSONAL / "people.json")
+        self.wake = Wake(config.PERSONAL / "wake.json")
+        self.hands: HandsFree | None = None
         kardo.sure, kardo.tell = self.sure, self.tell
         kardo.finished = lambda record: post("finished", record)
 
     def run(self) -> None:
         comtypes.CoInitialize()
         self.guard(self.prepare)
-        while True:
+        while not self.stopped:
             try:
                 job = self.jobs.get_nowait()
             except queue.Empty:
-                try:
-                    self.presses.get(timeout=0.2)
-                except queue.Empty:
-                    continue
-                job = self.listen
-            self.guard(job)
-            self.post("idle", None)
+                job = self.next_job()
+            if job:
+                self.guard(job)
+                self.guard(self.hear_afresh)
+
+    def next_job(self) -> Callable | None:
+        """Waits a moment for the shortcut key or the wake word."""
+        listening = self.hands and self.hands.stream
+        try:
+            self.presses.get(timeout=0.01 if listening else 0.2)
+            return self.listen
+        except queue.Empty:
+            pass
+        found = []
+        if listening:
+            self.guard(lambda: found.append(self.hands.step()))
+        if not found or not found[0]:
+            return None
+        id, sound = found[0]
+        return lambda: self.command(id, sound)
+
+    def hear_afresh(self) -> None:
+        if self.hands and self.hands.stream:
+            self.hands.fresh()
+
+    def set_hands_free(self, on: bool) -> None:
+        """Turns the wake word on or off. The microphone is only on all the time while it is on."""
+        if self.hands:
+            self.hands.stop()
+        self.hands = None
+        self.post("hands", False)  # in case something below doesn't work
+        if on:
+            if not self.talk:
+                raise Cant("Talking isn't ready. The kardo window says why.")
+            printer = Printer(config.PERSONAL)
+            hands = HandsFree(self.wake, self.people, printer, self.talk.ears.mic, self.post)
+            hands.start()
+            self.hands = hands
+        self.wake.on = on
+        self.wake.save()
+        self.ready()
+
+    def ready(self) -> None:
+        key = self.kardo.settings["key"]
+        say = f'Say "{self.wake.phrase}", or press' if self.hands else "Press"
+        self.post("status", f"Ready. {say} {key} anywhere and speak.")
+        self.post("hands", bool(self.hands))
+
+    def command(self, id: str, spoken) -> None:
+        """What somebody said after the wake word."""
+        person = self.people.all[id]
+        guest = "" if self.hands.is_owner(id) else person["name"]
+        self.spoken = True
+        text = self.talk.ears.text(spoken)
+        if not text:
+            raise Cant("I didn't catch that.")
+        self.post("heard", f"{person['name']}: {text}")
+        self.kardo.handle(text, spoken=True, guest=guest)
 
     def guard(self, job: Callable) -> None:
         """A problem must never end this thread, because then the app would seem dead."""
@@ -98,10 +156,14 @@ class Worker(threading.Thread):
             return
         self.talk = voice.Talk(ears, mouth, self.presses)
         self.talk.tell = self.tell
-        self.post("status", f"Ready. Press {settings['key']} anywhere and speak.")
+        if self.wake.on:
+            self.set_hands_free(True)
+        else:
+            self.ready()
 
     def tell(self, text: str) -> None:
-        self.post("answer", text)
+        silent = self.spoken and self.talk and (sound.volume() == 0 or sound.muted())
+        self.post("answer", f"{text}\n(The volume is off, so I can't say it.)" if silent else text)
         if self.spoken and self.talk:
             self.talk.mouth.say(text)
 
@@ -150,19 +212,25 @@ class Worker(threading.Thread):
 
 
 class Popup:
-    """Shows what is going on, above everything else, without taking the keyboard from a game."""
+    """Shows what is going on, above everything else, without taking the keyboard from a game.
+
+    Big, at the top, with a bright border: blue = listening, green = answer, orange = a question.
+    """
 
     def __init__(self, root: tk.Tk, answer: Callable[[bool], None], fix: Callable[[], None]):
         self.root, self.timer = root, None
-        self.box = tk.Toplevel(root, bg=DARK, padx=18, pady=12)
+        self.box = tk.Toplevel(root, bg=BLUE)
         self.box.overrideredirect(True)
         self.box.attributes("-topmost", True)
         self.box.withdraw()
-        self.heard = tk.Label(self.box, bg=DARK, fg=SOFT, font=("Segoe UI", 10), wraplength=460)
-        self.text = tk.Label(self.box, bg=DARK, fg=LIGHT, font=("Segoe UI", 12), wraplength=460)
-        self.text.config(justify="left")
-        self.heard.pack(anchor="w")
-        self.text.pack(anchor="w")
+        self.card = tk.Frame(self.box, bg=CARD, padx=30, pady=20)
+        self.card.pack(fill="both", expand=True, padx=5, pady=5)
+        tk.Frame(self.card, bg=CARD, width=560).pack()  # never narrower than this
+        self.heard = tk.Label(self.card, bg=CARD, fg="#c3c6d1", font=("Segoe UI", 13))
+        self.text = tk.Label(self.card, bg=CARD, fg="white", font=("Segoe UI Semibold", 20))
+        for label in (self.heard, self.text):
+            label.config(wraplength=760, justify="left")
+            label.pack(anchor="w")
         self.yes_no = self._buttons(("Yes", lambda: answer(True)), ("No", lambda: answer(False)))
         self.wrong = self._buttons(("Wrong? Fix it", fix))
         self.box.update_idletasks()
@@ -172,28 +240,34 @@ class Popup:
         ctypes.windll.user32.SetWindowLongW(handle, -20, style | 0x08000000 | 0x80)
 
     def _buttons(self, *buttons) -> tk.Frame:
-        row = tk.Frame(self.box, bg=DARK)
+        row = tk.Frame(self.card, bg=CARD)
         for text, job in buttons:
-            button = tk.Button(row, text=text, command=job, bg="#33353c", fg=LIGHT, relief="flat")
-            button.config(font=("Segoe UI", 10), padx=12, activebackground=BLUE)
-            button.pack(side="left", padx=(0, 8), pady=(8, 0))
+            button = tk.Button(row, text=text, command=job, bg="#444754", fg="white", relief="flat")
+            button.config(font=("Segoe UI", 12), padx=18, pady=4, activebackground=BLUE)
+            button.pack(side="left", padx=(0, 10), pady=(12, 0))
         return row
 
-    def show(self, text: str, heard: str | None = None, ask=False, wrong=False, stay=False) -> None:
+    def show(
+        self, text: str, heard: str | None = None, ask=False, wrong=False, stay=False, color=GREEN
+    ) -> None:
         if heard is not None:
             self.heard.config(text=heard)
-        self.text.config(text=text[:600])
+        self.box.config(bg=ORANGE if ask else color)
+        # Long answers get smaller letters, so that they fit.
+        size = 20 if len(text) < 120 else 15
+        self.text.config(text=text[:600], font=("Segoe UI Semibold", size))
         for row, wanted in ((self.yes_no, ask), (self.wrong, wrong)):
             row.pack(anchor="w") if wanted else row.pack_forget()
         self.box.update_idletasks()
         width, height = self.box.winfo_reqwidth(), self.box.winfo_reqheight()
         x = (self.box.winfo_screenwidth() - width) // 2
-        self.box.geometry(f"{width}x{height}+{x}+{self.box.winfo_screenheight() - height - 90}")
+        self.box.geometry(f"{width}x{height}+{x}+60")
         self.box.deiconify()
         self.box.lift()
         if self.timer:
             self.root.after_cancel(self.timer)
-        self.timer = None if stay else self.root.after(max(STAY, 70 * len(text)), self.box.withdraw)
+        stays = max(STAY, 70 * len(text))
+        self.timer = None if stay else self.root.after(stays, self.box.withdraw)
 
 
 class Fix:
@@ -262,6 +336,250 @@ class Fix:
             return
         self.box.destroy()
         self.app.learned()
+
+
+READ = (
+    "volume thoda kam kar do yaar",
+    "chrome khol aur youtube pe gaana laga do",
+    "aaj ka mausam kaisa hai bhai",
+    "ye wala band kar do aur recording chalu kar",
+)
+TIMES = 6  # recordings of the wake word
+
+
+class Record:
+    """Records somebody's voice and wake word, one sentence at a time."""
+
+    def __init__(self, voices: "Voices", id: str | None):
+        self.voices, self.id, self.worker = voices, id, voices.app.worker
+        self.read: list = []
+        self.wakes: list = []
+        self.phrase = voices.phrase.get().strip() or self.worker.wake.phrase
+        first = not self.worker.people.owner
+        box = self.box = tk.Toplevel(voices.box, bg=DARK, padx=24, pady=18)
+        box.title("Record a voice")
+        self.name = tk.StringVar(value="Me" if first else "")
+        if id:
+            self.name.set(self.worker.people.all[id]["name"])
+        self._label("Name", 10).pack(anchor="w")
+        ttk.Entry(box, textvariable=self.name, font=("Segoe UI", 11)).pack(fill="x", pady=(2, 12))
+        self.step = self._label("", 10)
+        self.step.pack(anchor="w")
+        self.say = self._label("", 18)
+        self.say.config(fg="white", height=2)
+        self.say.pack(anchor="w")
+        self.note = self._label("Press Record, wait for the beep, and say it as you always do.", 10)
+        self.note.pack(anchor="w", pady=8)
+        self.button = ttk.Button(box, text="Record", command=self.record)
+        self.button.pack(anchor="e")
+        self.next()
+        box.lift()
+
+    def _label(self, text: str, size: int) -> tk.Label:
+        label = tk.Label(self.box, text=text, bg=DARK, fg=SOFT, font=("Segoe UI", size))
+        label.config(wraplength=520, justify="left")
+        return label
+
+    def next(self) -> None:
+        number = len(self.read) + len(self.wakes) + 1
+        text = READ[len(self.read)] if len(self.read) < len(READ) else self.phrase
+        self.step.config(text=f"{number} of {len(READ) + TIMES}. Say:")
+        self.say.config(text=text)
+        self.button.config(state="normal")
+
+    def record(self) -> None:
+        self.button.config(state="disabled")
+        self.note.config(text="Speak after the beep...")
+
+        def job() -> None:
+            text, heard = "Good. Next one.", None
+            try:
+                if not self.worker.talk:
+                    raise Cant("Talking isn't ready. The kardo window says why.")
+                heard = self.worker.talk.ears.listen(self.worker.presses)
+                if heard is None:
+                    text = "I heard nothing. Try again, a bit louder."
+            except Cant as problem:
+                text = str(problem)
+            self.worker.post("call", lambda: self.recorded(heard, text))
+
+        self.worker.jobs.put(job)
+
+    def recorded(self, heard, text: str) -> None:
+        if not self.box.winfo_exists():
+            return
+        self.note.config(text=text)
+        if heard is not None:
+            (self.read if len(self.read) < len(READ) else self.wakes).append(heard)
+        if len(self.wakes) < TIMES:
+            self.next()
+            return
+        self.note.config(text="Learning your voice...")
+        name = self.name.get().strip()
+
+        def job() -> None:
+            try:
+                text, good = self.learn(name), True
+            except Cant as problem:
+                text, good = str(problem), False
+            self.worker.post("call", lambda: self.finished(text, good))
+
+        self.worker.jobs.put(job)
+
+    def learn(self, name: str) -> str:
+        """In the worker, because it takes a few seconds."""
+        import numpy as np
+
+        people, wake = self.worker.people, self.worker.wake
+        id = self.id or str(max(map(int, people.all), default=0) + 1)
+        heard = wake.learn(id, self.phrase, self.wakes, self.read)
+        printer = Printer(config.PERSONAL)
+        half = TIMES // 2  # the wake word alone is too short for a good print
+        parts = [*self.read, np.concatenate(self.wakes[:half]), np.concatenate(self.wakes[half:])]
+        prints = [printer(part) for part in parts]
+        if self.id:
+            people.record(id, prints)
+            people.rename(id, name)
+        else:
+            people.add(name, ALLOWED if people.owner else OWNER, prints)
+        self.worker.set_hands_free(True)
+        return f"Done. I heard the wake word in {heard} of {TIMES} recordings. Hands-free is on."
+
+    def finished(self, text: str, good: bool) -> None:
+        self.voices.fill()
+        if not self.box.winfo_exists():
+            return
+        self.note.config(text=text)
+        if good:
+            self.say.config(text="All done")
+            self.step.config(text="")
+            self.button.config(text="Close", state="normal", command=self.box.destroy)
+        else:
+            self.wakes.clear()  # only the wake word has to be said again
+            self.phrase = self.voices.phrase.get().strip() or self.phrase
+            self.next()
+
+
+class Voices:
+    """The people kardo knows, and what they may do."""
+
+    def __init__(self, app: "App"):
+        self.app, self.worker = app, app.worker
+        box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
+        box.title("Voices")
+        row = ttk.Frame(box)
+        row.pack(fill="x")
+        ttk.Label(row, text="Wake word").pack(side="left")
+        self.phrase = ttk.Entry(row, font=("Segoe UI", 11), width=24)
+        self.phrase.insert(0, self.worker.wake.phrase)
+        self.phrase.pack(side="left", padx=10)
+        self.note = ttk.Label(box, foreground=SOFT, wraplength=640)
+        self.note.pack(anchor="w", pady=8)
+        columns = {"name": ("Name", 200), "role": ("May use kardo", 140)}
+        columns |= {"times": ("Heard", 80), "last": ("Last time", 160)}
+        self.list = ttk.Treeview(box, columns=list(columns), show="headings", height=8)
+        for name, (title, width) in columns.items():
+            self.list.heading(name, text=title, anchor="w")
+            self.list.column(name, width=width)
+        self.list.pack(fill="both", expand=True)
+        for buttons in (
+            (("Record my voice", self.record_owner), ("Add a person", lambda: Record(self, None))),
+            (
+                ("Allow", lambda: self.change(lambda id: self.people.set_role(id, ALLOWED))),
+                ("Ignore", lambda: self.change(lambda id: self.people.set_role(id, IGNORED))),
+                ("Record", lambda: self.change(lambda id: Record(self, id))),
+                ("Rename", lambda: self.change(self.rename)),
+                ("That's me", lambda: self.change(self.is_me)),
+                ("Delete", lambda: self.change(self.delete)),
+            ),
+        ):
+            row = ttk.Frame(box)
+            row.pack(anchor="w", pady=(10, 0))
+            for text, job in buttons:
+                ttk.Button(row, text=text, command=self.ready_for(job)).pack(
+                    side="left", padx=(0, 8)
+                )
+        self.fill()
+        box.lift()
+
+    @property
+    def people(self) -> People:
+        return self.worker.people
+
+    def ready_for(self, job: Callable) -> Callable:
+        """Everything here needs the voice model. The first click offers to download it."""
+
+        def click() -> None:
+            if (config.PERSONAL / VOICE_MODEL).exists():
+                job()
+                return
+            question = "kardo needs a voice model for this, 26 MB from github.com. Download it?"
+            if messagebox.askyesno(TITLE, question, parent=self.box):
+                self.note.config(text="Downloading...")
+                self.worker.jobs.put(self.download)
+
+        return click
+
+    def download(self) -> None:
+        try:
+            download(config.PERSONAL)
+            text = "Downloaded. Now record your voice."
+        except Cant as problem:
+            text = str(problem)
+        self.worker.post("call", lambda: self.note.config(text=text))
+
+    def fill(self) -> None:
+        if not self.box.winfo_exists():
+            return
+        self.list.delete(*self.list.get_children())
+        roles = {OWNER: "everything", ALLOWED: "yes, nothing risky", IGNORED: "no, ignored"}
+        for id, person in self.people.all.items():
+            name = person["name"] + (" (you)" if person["role"] == OWNER else "")
+            row = (name, roles[person["role"]], person["times"], person["last"])
+            self.list.insert("", "end", iid=id, values=row)
+        if self.people.owner:
+            text = "New voices that say the wake word appear here, ignored until you allow them."
+        else:
+            text = "Record your voice first. The first person is the owner."
+        self.note.config(text=text)
+
+    def record_owner(self) -> None:
+        Record(self, self.people.owner)
+
+    def change(self, job: Callable[[str], object]) -> None:
+        chosen = self.list.selection()
+        if not chosen or chosen[0] not in self.people.all:
+            self.note.config(text="Choose a person in the list first.")
+            return
+        try:
+            job(chosen[0])
+            self.fill()
+        except Cant as problem:
+            self.note.config(text=str(problem))
+
+    def rename(self, id: str) -> None:
+        old = self.people.all[id]["name"]
+        if name := simpledialog.askstring(TITLE, "Name:", initialvalue=old, parent=self.box):
+            self.people.rename(id, name)
+
+    def is_me(self, id: str) -> None:
+        owner = self.people.owner
+        if not owner or id == owner:
+            raise Cant("Choose the other profile that is really you.")
+        self.people.merge(id, owner)
+        self.worker.wake.forget(id)
+
+    def delete(self, id: str) -> None:
+        person = self.people.all[id]
+        question = f"Delete {person['name']} and everything kardo learned about this voice?"
+        if person["role"] == OWNER:
+            question += " Hands-free turns off until an owner is recorded again."
+        if not messagebox.askyesno(TITLE, question, parent=self.box):
+            return
+        if person["role"] == OWNER:
+            self.worker.jobs.put(lambda: self.worker.set_hands_free(False))
+        self.people.remove(id)
+        self.worker.wake.forget(id)
 
 
 class Connect:
@@ -338,7 +656,7 @@ class App:
         root = self.root
         root.title(TITLE)
         root.configure(bg=DARK, padx=16, pady=14)
-        root.geometry("820x520")
+        root.geometry("1040x580")
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", background=DARK, foreground=LIGHT, font=("Segoe UI", 10))
@@ -378,6 +696,11 @@ class App:
         ttk.Button(bottom, text="Wrong? Fix it", command=self.fix_selected).pack(side="left")
         self.gemini = ttk.Button(bottom, command=lambda: Connect(self))
         self.gemini.pack(side="left", padx=(8, 0))
+        ttk.Button(bottom, text="Voices", command=lambda: Voices(self)).pack(side="left", padx=8)
+        self.hands_free = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            bottom, text="Hands-free", variable=self.hands_free, command=self.set_hands
+        ).pack(side="left")
         self.practice = tk.BooleanVar(value=self.kardo.dry)
         ttk.Checkbutton(
             bottom, text="Only show, don't do", variable=self.practice, command=self.set_practice
@@ -388,10 +711,19 @@ class App:
         self.show_gemini()
 
     def learned(self) -> None:
-        self.count.config(text=f"{len(self.kardo.memory)} things learned from you")
+        number = len(self.kardo.memory)
+        self.count.config(text=f"{number} {'thing' if number == 1 else 'things'} learned from you")
 
     def show_gemini(self) -> None:
         self.gemini.config(text="Gemini: on" if self.kardo.gemini.key else "Connect Gemini")
+
+    def set_hands(self) -> None:
+        wanted = self.hands_free.get()
+        self.hands_free.set(not wanted)  # the worker ticks it once it really works
+        if wanted and not self.worker.people.owner:
+            Voices(self)
+        else:
+            self.worker.jobs.put(lambda: self.worker.set_hands_free(wanted))
 
     def set_practice(self) -> None:
         self.kardo.dry = self.practice.get()
@@ -422,9 +754,15 @@ class App:
         elif kind == "status":
             self.status.set(value)
         elif kind == "listening":
-            self.popup.show("Listening...", heard="", stay=True)
+            self.popup.show("Listening...", heard="", stay=True, color=BLUE)
         elif kind == "heard":
-            self.popup.show("...", heard=value, stay=True)
+            self.popup.show("...", heard=value, stay=True, color=BLUE)
+        elif kind == "hands":
+            self.hands_free.set(value)
+        elif kind == "hide":
+            self.popup.box.withdraw()
+        elif kind == "ignored":
+            self.popup.show(f"{value} spoke. I ignore this voice.", heard="", color=ORANGE)
         elif kind == "ask":
             self.popup.show(value, ask=True, stay=True)
         elif kind == "answer":
@@ -435,7 +773,8 @@ class App:
         elif kind == "finished":
             self.last = value
             result = value["why"] or ("only shown" if value["dry"] else value["said"])
-            row = (value["text"], short(value["steps"]), result.split("\n")[0])
+            said = f"{value['guest']}: {value['text']}" if value["guest"] else value["text"]
+            row = (said, short(value["steps"]), result.split("\n")[0])
             self.records[self.list.insert("", 0, values=row)] = value
             text = self.popup.text.cget("text")
             if value["dry"]:
