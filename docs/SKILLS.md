@@ -3,7 +3,7 @@
 **Goal:** ask kardo for anything a script can do. If it knows how, it does it. If not, it offers to learn, and
 remembers. Everything it has learned is in one folder.
 
-Status: A is built, and so is changing the wake word by voice. The rest is a plan.
+Status: A and C are built. B and D are a plan.
 
 ## What a skill is
 
@@ -45,7 +45,7 @@ guests work as they do for every other action.
 | **A3. A new name** | `aaj se tera naam saber hai` changes the wake word. Built in, because it needs the microphone | No |
 | **B1. Write a skill** | "I can't do that yet. Should I make it?" It writes the script and explains it, you approve | Yes |
 | **B2. Repair a skill** | If a skill fails, it reads the error and suggests a fix, which you approve again | Yes |
-| **C. Start by itself** | At sign-in, at a time, or when an app opens | No |
+| **C. Start by itself** | `start` in `skill.toml`: at sign-in, at a time, or when an app opens | No |
 | **D. Any wording** | bolchaal learns to pick skills, so phrases needn't match | Training |
 
 **A is done when** typing or saying `study setup laga` snaps both windows, `study setup mat laga` does nothing, and all
@@ -59,10 +59,11 @@ tests pass.
 4. **Only you.** Other people's voices can't run or make skills, even harmless ones.
 5. **Ask by default.** A skill asks before it runs unless its file says it is harmless.
 6. **Phrases match closely.** Spelling may differ a little, but an extra word like `mat` means no match.
-7. **No administrator rights, and a time limit.** A script that hangs is stopped.
-8. **AI-written scripts** don't delete files, touch passwords, pay for things or send messages.
+7. **Only approved files start by themselves.** Nobody may be there to answer, so a changed skill waits.
+8. **No administrator rights, and a time limit.** A script that hangs is stopped.
+9. **AI-written scripts** don't delete files, touch passwords, pay for things or send messages.
 
-Rule 8 is an instruction to the AI plus your own check, not a wall. A script runs with your account's rights, so
+Rule 9 is an instruction to the AI plus your own check, not a wall. A script runs with your account's rights, so
 reading it before you say yes is the real protection.
 
 ## Cost

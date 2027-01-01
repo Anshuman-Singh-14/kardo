@@ -16,7 +16,7 @@ from pathlib import Path
 
 from logloom import Loom
 
-from kardo import config
+from kardo import config, starts
 from kardo.learn import write
 from kardo.problem import Cant
 from kardo.questions import CALLS
@@ -25,6 +25,7 @@ from kardo.windows import plain
 LIST = {"skills", "skills dikha", "skills dikhao", "skills batao", "show skills", "list skills"}
 LIST |= {"mere skills", "mere skills dikhao", "show my skills", "my skills"}
 KINDS = {"name": str, "say": list, "about": str, "ask_first": bool, "timeout": int}
+KINDS |= {"start": list}
 ALIKE = 0.8  # how alike two words must be, from 0 to 1. Speech-to-text spells as it likes
 LONGEST = 600  # seconds
 TAIL = 3500  # letters of a script's output that are logged. The end says what went wrong
@@ -40,6 +41,7 @@ class Skill:
     ask_first: bool
     timeout: int
     folder: Path
+    start: tuple[starts.Start, ...] = ()
 
     @property
     def script(self) -> Path:
@@ -75,7 +77,10 @@ def _read(folder: Path) -> Skill:
     if not 1 <= timeout <= LONGEST:
         raise Cant(f"timeout must be from 1 to {LONGEST} seconds.")
     ask = said.get("ask_first", True)
-    skill = Skill(said["name"], tuple(said["say"]), said["about"], ask, timeout, folder)
+    if not all(isinstance(text, str) for text in said.get("start", [])):
+        raise Cant(f"start is wrong. {starts.HELP}")
+    start = tuple(starts.read(text) for text in said.get("start", []))
+    skill = Skill(said["name"], tuple(said["say"]), said["about"], ask, timeout, folder, start)
     if not skill.script.is_file():
         raise Cant("run.ps1 is missing.")
     return skill
@@ -155,10 +160,26 @@ def question(name: str) -> str:
     now = skill.print()
     _asked[plain(name)] = now
     if _approved().get(plain(name)) != now:
+        alone = f" It also starts by itself, {_starts(skill)}." if skill.start else ""
         return (
-            f"The skill {skill.name} is new or was changed. {skill.about}. Run it?\n{skill.script}"
+            f"The skill {skill.name} is new or was changed. {skill.about}.{alone} Run it?"
+            f"\n{skill.script}"
         )
     return f"{skill.about}. Should I?" if skill.ask_first else ""
+
+
+def _starts(skill: Skill) -> str:
+    return " and ".join(start.text for start in skill.start)
+
+
+def may_start(name: str) -> None:
+    """Nobody may be there to answer, so only exactly what you approved starts by itself."""
+    skill = find(name)
+    if _approved().get(plain(name)) != skill.print():
+        raise Cant(
+            f"{skill.name} should start now, but it is new or was changed. "
+            f"Say {skill.say[0]} once, to check it."
+        )
 
 
 def run(name: str) -> str:
@@ -217,6 +238,8 @@ def show() -> str:
     names = ", ".join(skill.name for skill in good)
     count = f"{len(good)} skill{'' if len(good) == 1 else 's'}"
     lines = [f"You have {count}: {names}." if good else "You have no skills yet."]
-    lines += [f"{skill.name}: say {skill.say[0]}" for skill in good]
+    for skill in good:
+        alone = f". Starts by itself {_starts(skill)}" if skill.start else ""
+        lines.append(f"{skill.name}: say {skill.say[0]}{alone}")
     lines += [f"Broken: {problem}" for problem in wrong]
     return "\n".join(lines)

@@ -16,6 +16,7 @@ from kardo import (
     radio,
     skills,
     sound,
+    starts,
     windows,
 )
 
@@ -63,6 +64,7 @@ def did(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(skills, "_asked", {})
     monkeypatch.setattr(actions, "EARS", None)
+    monkeypatch.setattr(starts, "signed_in", lambda: None)
     monkeypatch.setattr(actions, "_files", [])
     monkeypatch.setattr(actions, "_undo", [])
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("asked something"))

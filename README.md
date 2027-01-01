@@ -103,6 +103,18 @@ It works at once, without a restart. `skills dikhao` lists them, and says what i
 - `undo` can't take back a skill.
 - **Logs** shows what its script wrote and how long it took. So a script shouldn't print passwords.
 
+**A skill can start by itself.** Add one or more of these to its `skill.toml`:
+
+```toml
+start = ["at sign-in", "weekdays at 18:30", "when spotify opens"]
+```
+
+- **Times** can have days: `mon wed fri at 7:15`, `weekends at 9:00 am`. Up to 15 minutes late is fine, for example
+  after sleep. Later than that, it waits for the next day.
+- **kardo must be open.** For `at sign-in`, right-click its icon and turn on **Start with Windows**.
+- **Only what you approved** starts. After you change a skill, say its phrase once to check it again.
+- With `ask_first = true` it still asks, and no answer within 30 seconds is a no.
+
 More in [docs/SKILLS.md](docs/SKILLS.md).
 
 ## It learns from you

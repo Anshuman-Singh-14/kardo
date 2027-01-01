@@ -9,14 +9,16 @@ import os
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 import winreg
 from collections.abc import Callable
+from datetime import datetime
 from tkinter import messagebox, simpledialog, ttk
 
 import comtypes
 
-from kardo import actions, apps, brain, config, later, logs, skills, sound, web
+from kardo import actions, apps, brain, config, later, logs, skills, sound, starts, web, windows
 from kardo.actions import short
 from kardo.cli import Kardo, copied
 from kardo.handsfree import HandsFree, Wake
@@ -58,6 +60,9 @@ class Worker(threading.Thread):
         self.people = People(config.PERSONAL / "people.json")
         self.wake = Wake(config.PERSONAL / "wake.json")
         self.hands: HandsFree | None = None
+        file = config.PERSONAL / "starts.json"
+        self.starts = starts.Starts(file, datetime.now(), starts.signed_in())
+        self.looked = 0.0  # when it last looked what should start
         kardo.sure, kardo.tell = self.sure, self.tell
         actions.EARS = self
         kardo.finished = lambda record: post("finished", record)
@@ -66,6 +71,9 @@ class Worker(threading.Thread):
         comtypes.CoInitialize()
         self.guard(self.prepare)
         while not self.stopped:
+            if time.monotonic() - self.looked >= starts.EVERY:
+                self.guard(self.look)
+                self.looked = time.monotonic()
             try:
                 job = self.jobs.get_nowait()
             except queue.Empty:
@@ -73,6 +81,16 @@ class Worker(threading.Thread):
             if job:
                 self.guard(job)
                 self.guard(self.hear_afresh)
+
+    def look(self) -> None:
+        """Starts the skills whose time has come, after what you already asked for."""
+        good = skills.load()[0]
+        for skill, start in self.starts.due(good, datetime.now(), windows.windows):
+            self.jobs.put(lambda name=skill.name, why=start.text: self.alone(name, why))
+
+    def alone(self, name: str, why: str) -> None:
+        self.spoken = False  # nobody is talking to it, so it doesn't talk either
+        self.kardo.start_by_itself(name, why)
 
     def next_job(self) -> Callable | None:
         """Waits a moment for the shortcut key or the wake word."""

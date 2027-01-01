@@ -95,14 +95,24 @@ class Kardo:
         with self.loom.context(trace=secrets.token_hex(4)):
             return self._handle(heard, spoken, guest)
 
-    def _handle(self, heard: str, spoken: bool, guest: str) -> bool:
+    def start_by_itself(self, name: str, why: str) -> bool:
+        """A skill whose time has come. It goes the same way as if you had asked for it."""
+        with self.loom.context(trace=secrets.token_hex(4)):
+            return self._handle(f"{name} ({why})", False, "", skill=name)
+
+    def _handle(self, heard: str, spoken: bool, guest: str, skill: str = "") -> bool:
         text = self.memory.repair(heard) if spoken else heard
         if text != heard:
             print(f"  you mean: {text}")
         meant, steps, done, why, message = [], [], [], None, ""
         level, crash = "info", None
         try:
-            meant = steps = self.understand(text)
+            if skill:
+                self.guessed = True  # nobody said it, so there is nothing to learn
+                meant = steps = [{"action": "run_skill", "name": skill}]
+                skills.may_start(skill)
+            else:
+                meant = steps = self.understand(text)
             print(f"  = {show(steps)}")
             if (whole := actions.expand(steps)) != steps:
                 steps = whole
@@ -134,6 +144,7 @@ class Kardo:
             result,
             exc=crash,
             spoken=spoken,
+            by_itself=bool(skill),
             heard=heard,
             text=text,
             steps=steps,

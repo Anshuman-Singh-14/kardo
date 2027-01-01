@@ -7,6 +7,7 @@ import tkinter as tk
 
 import numpy as np
 import pytest
+from test_skills import HARMLESS, make
 
 from kardo import app, brain, config
 from kardo.actions import direct
@@ -307,3 +308,20 @@ def test_the_logs_window(it, did, monkeypatch):
     for _ in range(10):
         it.root.update()
         time.sleep(0.02)
+
+
+def test_a_skill_starts_when_its_app_opens(it, did, monkeypatch):
+    monkeypatch.setattr(app.starts, "EVERY", 0.01)
+    open_now = []
+    monkeypatch.setattr(app.windows, "windows", lambda: list(open_now))
+    make("study", HARMLESS + 'start = ["when spotify opens"]\n')
+    it.kardo.sure = lambda _: True
+    assert it.kardo.handle("study setup laga")  # approves it
+    did.clear()
+    it.worker.start()
+    until(it, lambda: it.worker.starts.missing)
+    open_now.append((1, "Spotify.exe", "Spotify Free"))
+    until(it, lambda: did)
+    until(it, lambda: len(texts(it)) == 2)
+    assert did == [("skill", "study setup")]
+    assert texts(it)[0][0] == "study setup (when spotify opens)"
