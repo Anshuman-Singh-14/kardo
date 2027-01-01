@@ -22,6 +22,8 @@ WINDOW = 10  # seconds. Shorter is faster, but at 6 it began to lose words
 LONGEST = 80  # word pieces. Noise makes the model repeat itself until this
 YES = {"yes", "ya", "yeah", "yep", "ha", "haa", "haan", "han", "haan ji", "ha ji", "yes yes"}
 YES |= {"haan kar do", "ha kar do", "haan karde", "ha karde", "yes please", "haan haan"}
+NO = {"no", "nope", "na", "nahi", "nahin", "nahi nahi", "no no", "mat kar", "mat karo", "stop"}
+NO |= {"rehne de", "rehne do", "cancel", "ruk", "ruko"}
 MODIFIERS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
 KEYS = {"space": 0x20, "insert": 0x2D, "pause": 0x13, "home": 0x24, "end": 0x23}
 KEYS |= {f"f{n}": 0x6F + n for n in range(1, 25)}
@@ -72,6 +74,10 @@ def tidy(text: str) -> str:
 def is_yes(text: str) -> bool:
     """Only a clear yes. "haan nahi" or a sentence with yes in it is a no."""
     return plain(text) in YES
+
+
+def is_no(text: str) -> bool:
+    return plain(text) in NO
 
 
 def find_mic(wanted: str) -> str:

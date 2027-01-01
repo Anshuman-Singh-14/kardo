@@ -78,10 +78,13 @@ say your wake word 6 times. Then `oye kardo, volume kam kar` works without touch
 - **People you allow** can't do anything risky, like shutting down, closing apps or tidying folders.
 - **Profiles improve** each time somebody is recognised clearly. If kardo isn't sure who it is, it does nothing.
 - **Super word:** a new or changed skill needs a click, a spoken yes isn't enough. From across the room, say your super
-  word with the command: `oye kardo, <super word>, study setup laga`. kardo says what it will do, and your "haan" then
-  counts as the click. Set it under **Voices**. It works for one command, hands-free, in your voice only. It is
-  encrypted, and never shown or logged. Choose a word you never use in commands. If speech-to-text mishears it badly,
-  what it heard does end up in the logs.
+  word instead, twice, when kardo asks. Record it under **Voices**: 3 times at the PC, then 3 times from where you'll
+  use it, like your bed. There it also learns your voice and the wake word, because a room changes how you sound.
+  - It compares sounds, not text. Each time must sound like your recordings and be in your voice. One miss is allowed.
+  - It works hands-free, for the owner, and for the one question that was asked.
+  - Only how it sounds is stored, encrypted, and it can't be played back. The logs say that it was used, never the word.
+  - Choose one or two long words that sound like nothing you say. "Open sesame" is a bad one: "open settings" passes too.
+- **From far away,** record your super word again after you change the wake word or record your voice again.
 - **It is no lock.** A recording of you, or a very similar voice, can fool it. The shortcut key works for anyone at the
   PC. If two people talk at once, it can't separate them.
 - **The microphone stays on** while hands-free is ticked. Sound is kept for a few seconds in memory. Only the

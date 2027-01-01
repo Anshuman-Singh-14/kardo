@@ -111,7 +111,18 @@ class People:
         person = self.all[id]
         person["learned"] = [*person["learned"], *(_short(p) for p in prints)][-KEEP:]
 
+    def record_far(self, id: str, print_: np.ndarray) -> None:
+        """How they sound from across the room, which is so different that it is kept apart."""
+        with self._lock:
+            self.all[id]["far"] = _short(print_)
+            self.save()
+
     def alike(self, id: str, print_: np.ndarray) -> float:
+        far = self.all[id].get("far")
+        near = self._alike_near(id, print_)
+        return max(near, float(np.array(far) @ print_)) if far else near
+
+    def _alike_near(self, id: str, print_: np.ndarray) -> float:
         """Compared with the average of the profile. Recorded prints count twice."""
         person = self.all[id]
         prints = np.array([*person["recorded"], *person["recorded"], *person["learned"]])
@@ -139,7 +150,7 @@ class People:
                 self.all[id]["until"] = f"{datetime.now() + STAYS:%Y-%m-%d %H:%M}"
             elif best < self.limit(id) or (len(scores) > 1 and best - scores[1][0] < 0.05):
                 return None  # not like anyone, or like two people
-            elif best >= self.limit(id) + SURER:
+            elif self._alike_near(id, print_) >= self.limit(id) + SURER:
                 self._learn(id, [print_])
             person = self.all[id]
             person["times"] += 1

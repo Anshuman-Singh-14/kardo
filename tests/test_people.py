@@ -203,3 +203,22 @@ def test_a_recording_goes_with_its_person(known):
     known.clip("9").write_bytes(b"left behind")
     known.expire(datetime.now())
     assert not known.clip("9").exists()
+
+
+def test_the_voice_from_far_is_kept_apart(known):
+    me = known.owner
+    assert known.who(voice(5), 0.5) is None
+    known.record_far(me, voice(5))
+    assert People(known.file).who(voice(5, 0.3), 3) == me and known.who(voice(0, 0.3), 3) == me
+    learned = len(known.all[me]["learned"])
+    assert known.who(voice(5), 3) == me
+    assert len(known.all[me]["learned"]) == learned  # the near profile doesn't drift
+    assert known.who(voice(6), 3) != me
+
+
+def test_the_wake_word_from_far_is_added(tmp_path, monkeypatch):
+    wake = Wake(tmp_path / "wake.json")
+    wake.spellings["1"] = ["a", "b"]
+    monkeypatch.setattr(earshot, "learn", lambda *_: ["b", "c"])
+    wake.learn_far("1", [np.ones(9)], [np.ones(9)])
+    assert Wake(wake.file).spellings == {"1": ["a", "b", "c"]}

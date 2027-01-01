@@ -70,6 +70,14 @@ class Wake:
         self.save()
         return heard
 
+    def learn_far(self, id: str, recordings: list, ordinary: list) -> None:
+        """Adds how it sounds from across the room. If that isn't clear, nothing changes."""
+        from earshot import learn
+
+        new = learn(recordings, len(self.phrase.split()), np.concatenate(ordinary))
+        self.spellings[id] = list(dict.fromkeys([*self.spellings.get(id, []), *new]))
+        self.save()
+
     def forget(self, id: str) -> None:
         self.spellings.pop(id, None)
         self.save()

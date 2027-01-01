@@ -19,6 +19,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import comtypes
+import numpy as np
 
 from kardo import (
     actions,
@@ -37,7 +38,7 @@ from kardo import (
 from kardo.actions import short
 from kardo.cli import Kardo, copied
 from kardo.handsfree import HandsFree, Wake
-from kardo.people import ALLOWED, IGNORED, OWNER, People, Printer, download
+from kardo.people import ALLOWED, IGNORED, LOWEST, OWNER, People, Printer, download
 from kardo.people import MODEL as VOICE_MODEL
 from kardo.problem import Cant
 from kardo.super_word import TIMES as SUPER_TIMES
@@ -46,6 +47,8 @@ from kardo.windows import TITLE
 DARK, LIGHT, SOFT, BLUE = "#1b1c20", "#f2f2f4", "#9a9ca5", "#3b82f6"
 GREEN, ORANGE, CARD = "#22c55e", "#f59e0b", "#2a2c35"
 STAY = 8000  # milliseconds that the pop-up stays
+SUPER_NEEDED = 2  # times that you have to say the super word
+WALK = 20  # seconds to get to your bed, before the recordings from there
 ANSWER_WITHIN = 30  # seconds for yes or no. After that it is a no
 KEYS = "https://aistudio.google.com/apikey"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -73,6 +76,7 @@ class Worker(threading.Thread):
         self.presses: queue.Queue = queue.Queue()
         self.talk = None
         self.spoken = self.stopped = False
+        self.by_owner = False  # hands-free, in the owner's voice. Only then the super word counts
         self.people = People(config.PERSONAL / "people.json")
         self.wake = Wake(config.PERSONAL / "wake.json")
         self.hands: HandsFree | None = None
@@ -106,7 +110,7 @@ class Worker(threading.Thread):
             self.jobs.put(lambda name=skill.name, why=start.text: self.alone(name, why))
 
     def alone(self, name: str, why: str) -> None:
-        self.spoken = False  # nobody is talking to it, so it doesn't talk either
+        self.spoken = self.by_owner = False  # nobody is talking to it, so it doesn't talk either
         self.kardo.start_by_itself(name, why)
 
     def next_job(self) -> Callable | None:
@@ -160,12 +164,15 @@ class Worker(threading.Thread):
         text = self.talk.ears.text(spoken)
         if not text:
             raise Cant("I didn't catch that.")
-        text, super_ = self.kardo.super.take(text)
+        text = self.kardo.super.hide(text)
         if not text:
-            raise Cant("Say what to do in the same sentence as the super word.")
-        mark = " (super word)" if super_ and not guest else ""
-        self.post("heard", f"{person['name']}: {text}{mark}")
-        self.kardo.handle(text, spoken=True, guest=guest, authority=super_)
+            raise Cant("Say what to do first. I ask for the super word when I need it.")
+        self.post("heard", f"{person['name']}: {text}")
+        self.by_owner = not guest
+        try:
+            self.kardo.handle(text, spoken=True, guest=guest)
+        finally:
+            self.by_owner = False
 
     def guard(self, job: Callable) -> None:
         """A problem must never end this thread, because then the app would seem dead."""
@@ -245,26 +252,52 @@ class Worker(threading.Thread):
             text += " The other people have to record it too, under Voices."
         return text
 
-    def learn_super(self, word: str) -> None:
-        """Its messages never have the word in them, because they are shown and said."""
+    def learn_super(self) -> None:
+        """Records the word from near, and then everything that should work from far."""
         if not self.talk:
             raise Cant("Talking isn't ready. The kardo window says why.")
-        if not self.people.owner:
+        people, owner = self.people, self.people.owner
+        if not owner:
             raise Cant("Record your voice first, under Voices.")
         was_on = bool(self.hands)
         if self.hands:
             self.hands.stop()
+        self.spoken = True  # the questions are read out, because you'll be away from the screen
         try:
-            heard = []
-            for number in range(1, SUPER_TIMES + 1):
-                ask = f"{number} of {SUPER_TIMES}. Say only your super word, after the beep."
-                sound = self._recording("it", ask, aloud=False)
-                heard.append(self.talk.ears.text(sound))
-            self.kardo.super.learn(word, heard)
+            printer = Printer(config.PERSONAL)
+            word = "Say only your super word"
+            near = self._several("it", word, SUPER_TIMES)
+            if people.alike(owner, printer(np.concatenate(near))) < LOWEST:
+                raise Cant("That didn't sound like you, so I kept nothing. Try again.")
+            self.tell(
+                f"Good. Now go to where you want to use it, like your bed. I'll go on in {WALK} "
+                "seconds."
+            )
+            self._walk()
+            sentences = [self._recording(text, f"Say: {text}") for text in READ[:2]]
+            phrase = self.wake.phrase
+            wakes = self._several(phrase, f"Say: {phrase}", SUPER_TIMES)
+            far = self._several("it", word, SUPER_TIMES)
+            self.tell("Learning it...")
+            heard = [self.talk.ears.text(sound) for sound in near]
+            self.kardo.super.learn([near, far], printer, heard)
+            people.record_far(owner, printer(np.concatenate([*sentences, *wakes, *far])))
+            self.wake.learn_far(owner, wakes, sentences)
         finally:
             if was_on:
                 self.set_hands_free(True)
-        self.post("answer", "I know your super word now. It works hands-free, in your voice.")
+        self.tell("Done. When something needs a click, you can say your super word, twice.")
+
+    def _walk(self) -> None:
+        try:
+            self.presses.get(timeout=WALK)  # the shortcut key goes on at once
+        except queue.Empty:
+            pass
+
+    def _several(self, words: str, ask: str, times: int) -> list:
+        return [
+            self._recording(words, f"{number} of {times}. {ask}") for number in range(1, times + 1)
+        ]
 
     def _recording(self, words: str, ask: str, aloud: bool = True):
         for _ in range(3):
@@ -286,8 +319,7 @@ class Worker(threading.Thread):
         self.post("listening", None)
 
         def handle(text: str, spoken: bool) -> None:
-            # Anybody can press the key, so the super word has no power here. It stays hidden.
-            text = self.kardo.super.take(text)[0]
+            text = self.kardo.super.hide(text)
             self.post("heard", text)
             self.kardo.handle(text, spoken=spoken)
 
@@ -314,10 +346,11 @@ class Worker(threading.Thread):
         try:
             if self.spoken and self.kardo.click_only:
                 about = text.split("\n")[0]
-                other = (
-                    ", or say it again with your super word" if self.kardo.super.spellings else ""
-                )
-                self.talk.mouth.say(f"{about} For this, click Yes on the screen{other}.")
+                can_say = self.by_owner and self.hands and self.kardo.super
+                other = ", or say your super word" if can_say else " on the screen"
+                self.talk.mouth.say(f"{about} For this, click Yes{other}.")
+                if can_say and (answer := self.hear_super()) is not None:
+                    return answer
             if not self.spoken or self.kardo.click_only:
                 return self.clicked.get(timeout=ANSWER_WITHIN)
             from kardo.voice import is_yes
@@ -330,6 +363,28 @@ class Worker(threading.Thread):
         finally:
             while not self.presses.empty():
                 self.presses.get_nowait()
+
+    def hear_super(self) -> bool | None:
+        """The super word, twice, so that no single mistake is a yes. None = click."""
+        from kardo.voice import is_no
+
+        said = 0
+        for _ in range(SUPER_NEEDED + 1):  # one may go wrong
+            sound = self.talk.ears.listen(self.presses)
+            if not self.clicked.empty() or sound is None:
+                return None
+            if self.kardo.super.is_it(sound, self.hands.printer):
+                said += 1
+                if said == SUPER_NEEDED:
+                    self.kardo.super_used = True
+                    return True
+                self.talk.mouth.say("Once more.")
+            elif is_no(self.talk.ears.text(sound)):
+                return False
+            else:
+                self.talk.mouth.say("That wasn't it. Say only the super word.")
+        self.talk.mouth.say("I'm not sure, so you have to click.")
+        return None
 
 
 class Popup:
@@ -549,8 +604,6 @@ class Record:
 
     def learn(self, name: str) -> str:
         """In the worker, because it takes a few seconds."""
-        import numpy as np
-
         people, wake = self.worker.people, self.worker.wake
         id = self.id or str(max(map(int, people.all), default=0) + 1)
         heard = wake.learn(id, self.phrase, self.wakes, self.read)
@@ -679,17 +732,20 @@ class Voices:
     def super_word(self) -> None:
         secret = self.worker.kardo.super
         text = (
-            "A secret word that lets your voice replace a click. Choose one you never say in a "
-            "command. Then say it 3 times."
+            "A secret word, in your voice, that replaces a click. When kardo needs one, you say "
+            f"the word twice.\n\nYou say it {SUPER_TIMES} times here, and then again from where "
+            "you want to use it, like your bed. kardo tells you what to say, so turn the volume "
+            "up.\n\nChoose one or two long words that you never say otherwise. "
         )
-        if secret.spellings:
-            text += "\n\nYou have one. Leave this empty to remove it."
-        word = simpledialog.askstring(TITLE, text, show="*", parent=self.box)
-        if word is None:
-            return
-        if word.strip():
-            self.worker.jobs.put(lambda: self.worker.learn_super(word))
-        elif secret.spellings:
+        if secret:
+            text += "You have one already.\n\nYes = record a new one. No = remove it."
+            answer = messagebox.askyesnocancel(TITLE, text, parent=self.box)
+        else:
+            text += "Start?"
+            answer = messagebox.askyesno(TITLE, text, parent=self.box) or None
+        if answer:
+            self.worker.jobs.put(self.worker.learn_super)
+        elif answer is False:
             secret.forget()
             self.note.config(text="Removed. Now only a click counts.")
 

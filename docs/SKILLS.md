@@ -117,11 +117,11 @@ tokens in and 5,000 out, and up to three tries.
 - **You approve by clicking**, or with the super word. If a skill breaks, it offers a fix and you approve that too.
 - **Mail:** kardo opens Gmail, and you use the Gemini in it. kardo doesn't read mail.
 
-**The super word** is a secret word that lets your voice approve instead of a click:
+**The super word** is a secret word that replaces a click with your voice:
 
-- Only in the owner's recognised voice, and for one command.
-- kardo still reads out what it will do and waits for a yes.
+- It is a recording, not text. What you say has to sound like your own recordings of it, and be in your voice.
+- kardo reads out what it will do, and then you say the word twice. So one mistake is never a yes.
+- Only after a hands-free command in the owner's voice, and for one question.
 - The logs say "super word used", never the word itself.
 - It replaces every click, also for installs, settings and scripts with a warning, so that the PC can be used from across
-  the room. Installs and settings then need two spoken yeses. kardo says the warning out loud first.
-- The yes itself is too short to recognise a voice by. The command before it is what has to be in the owner's voice.
+  the room. Saying it twice is the double confirmation for those. kardo says the warning out loud first.
