@@ -16,7 +16,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 import comtypes
 
-from kardo import actions, apps, brain, config, later, sound, web
+from kardo import actions, apps, brain, config, later, logs, skills, sound, web
 from kardo.actions import short
 from kardo.cli import Kardo, copied
 from kardo.handsfree import HandsFree, Wake
@@ -59,6 +59,7 @@ class Worker(threading.Thread):
         self.wake = Wake(config.PERSONAL / "wake.json")
         self.hands: HandsFree | None = None
         kardo.sure, kardo.tell = self.sure, self.tell
+        actions.EARS = self
         kardo.finished = lambda record: post("finished", record)
 
     def run(self) -> None:
@@ -133,6 +134,8 @@ class Worker(threading.Thread):
             job()
         except Exception as problem:
             text = str(problem) if isinstance(problem, Cant) else f"That didn't work: {problem!r}"
+            if not isinstance(problem, Cant):
+                self.kardo.loom.channel("app").error("app.problem", exc=problem)
             self.post("answer", text)
 
     def prepare(self) -> None:
@@ -160,6 +163,56 @@ class Worker(threading.Thread):
             self.set_hands_free(True)
         else:
             self.ready()
+        if wrong := skills.load()[1]:
+            self.post("answer", f"A skill doesn't work. {wrong[0]}")
+
+    def can_rename(self, phrase: str) -> None:
+        """Asked before the yes or no, so that you don't say yes to something impossible."""
+        if not self.talk:
+            raise Cant("Talking isn't ready. The kardo window says why.")
+        if not self.people.owner:
+            self.post("voices", phrase)
+            raise Cant(
+                "I don't know your voice yet. Click Record my voice in the window I opened. "
+                f"That also teaches me {phrase}."
+            )
+
+    def rename(self, phrase: str) -> str:
+        """Learns a new wake word from the owner. If it isn't clear, the old one stays."""
+        self.can_rename(phrase)
+        owner, old, was_on = self.people.owner, self.wake.phrase, bool(self.hands)
+        others = [id for id in self.wake.spellings if id != owner]
+        if self.hands:
+            self.hands.stop()  # or it would listen to the recordings too
+        try:
+            # A normal sentence shows which sounds must not wake it up.
+            ordinary = self._recording(READ[1], f"First, say: {READ[1]}")
+            self.tell(f"Now say {phrase}, {TIMES} times. Once after each beep.")
+            wakes = [
+                self._recording(phrase, f"{number} of {TIMES}. Say: {phrase}", aloud=False)
+                for number in range(1, TIMES + 1)
+            ]
+            self.post("answer", "Learning it...")
+            self.wake.learn(owner, phrase, wakes, [ordinary])
+        except Cant as problem:
+            raise Cant(f"{problem} My wake word is still {old}.") from None
+        finally:
+            if was_on:
+                self.set_hands_free(True)
+        text = f"Done. From now on, say {self.wake.phrase}."
+        if not was_on:
+            text += " Hands-free is off. Tick it in my window to use it."
+        if others and self.wake.phrase != old:
+            text += " The other people have to record it too, under Voices."
+        return text
+
+    def _recording(self, words: str, ask: str, aloud: bool = True):
+        for _ in range(3):
+            self.tell(ask) if aloud else self.post("answer", ask)
+            sound = self.talk.ears.listen(self.presses)
+            if sound is not None:
+                return sound
+        raise Cant(f"I didn't hear you say {words}.")
 
     def tell(self, text: str) -> None:
         silent = self.spoken and self.talk and (sound.volume() == 0 or sound.muted())
@@ -463,7 +516,7 @@ class Record:
 class Voices:
     """The people kardo knows, and what they may do."""
 
-    def __init__(self, app: "App"):
+    def __init__(self, app: "App", phrase: str = ""):
         self.app, self.worker = app, app.worker
         box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
         box.title("Voices")
@@ -471,7 +524,7 @@ class Voices:
         row.pack(fill="x")
         ttk.Label(row, text="Wake word").pack(side="left")
         self.phrase = ttk.Entry(row, font=("Segoe UI", 11), width=24)
-        self.phrase.insert(0, self.worker.wake.phrase)
+        self.phrase.insert(0, phrase or self.worker.wake.phrase)
         self.phrase.pack(side="left", padx=10)
         self.note = ttk.Label(box, foreground=SOFT, wraplength=640)
         self.note.pack(anchor="w", pady=8)
@@ -580,6 +633,91 @@ class Voices:
             self.worker.jobs.put(lambda: self.worker.set_hands_free(False))
         self.people.remove(id)
         self.worker.wake.forget(id)
+
+
+class Logs:
+    """Everything kardo logged. Choose a line to see all that the sentence caused."""
+
+    def __init__(self, app: "App"):
+        self.app = app
+        self.records: list[dict] = []
+        self.shown: dict[str, dict] = {}
+        box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
+        box.title("Logs")
+        box.geometry("1040x680")
+        top = ttk.Frame(box)
+        top.pack(fill="x")
+        ttk.Label(top, text="Search").pack(side="left")
+        self.words = ttk.Entry(top, font=("Segoe UI", 11), width=30)
+        self.words.pack(side="left", padx=10)
+        self.words.bind("<KeyRelease>", lambda _: self.fill())
+        self.problems = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Only problems", variable=self.problems, command=self.fill).pack(
+            side="left"
+        )
+        ttk.Button(top, text="Open folder", command=self.folder).pack(side="right")
+        ttk.Button(top, text="Refresh", command=self.load).pack(side="right", padx=8)
+        self.note = ttk.Label(box, text="Reading...", foreground=SOFT)
+        self.note.pack(anchor="w", pady=8)
+        columns = {"at": ("When", 180), "about": ("About", 320), "end": ("What", 130)}
+        columns |= {"why": ("Details", 360)}
+        self.list = ttk.Treeview(box, columns=list(columns), show="headings", height=10)
+        for name, (title, width) in columns.items():
+            self.list.heading(name, text=title, anchor="w")
+            self.list.column(name, width=width)
+        self.list.pack(fill="both", expand=True)
+        self.list.bind("<<TreeviewSelect>>", lambda _: self.choose())
+        self.text = tk.Text(box, bg=CARD, fg=LIGHT, relief="flat", height=14, padx=12, pady=10)
+        self.text.config(font=("Consolas", 10), wrap="word", state="disabled")
+        self.text.pack(fill="both", expand=True, pady=(10, 0))
+        self.load()
+        box.lift()
+
+    def load(self) -> None:
+        """In its own thread, because there can be many files."""
+
+        def job() -> None:
+            try:
+                records, problem = logs.load(), ""
+            except OSError as error:
+                records, problem = [], f"I can't read the logs: {error}"
+            self.app.post("call", lambda: self.loaded(records, problem))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def loaded(self, records: list[dict], problem: str) -> None:
+        if self.box.winfo_exists():
+            self.records = records
+            self.fill()
+            if problem:
+                self.note.config(text=problem)
+
+    def fill(self) -> None:
+        self.list.delete(*self.list.get_children())
+        self.show("")
+        self.shown = {}
+        for record in self.records:
+            if self.problems.get() and not logs.is_problem(record):
+                continue
+            if logs.matches(record, self.words.get()):
+                self.shown[self.list.insert("", "end", values=logs.row(record))] = record
+        self.note.config(text=f"{len(self.shown)} of {len(self.records)}, the newest first.")
+
+    def choose(self) -> None:
+        if chosen := self.list.selection():
+            found = logs.related(self.shown[chosen[0]], self.records)
+            self.show("\n\n".join(map(logs.full, found)))
+
+    def show(self, text: str) -> None:
+        self.text.config(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", text)
+        self.text.config(state="disabled")
+
+    def folder(self) -> None:
+        place = config.PERSONAL / "logs"
+        place.mkdir(parents=True, exist_ok=True)
+        os.startfile(place)
 
 
 class Connect:
@@ -697,6 +835,7 @@ class App:
         self.gemini = ttk.Button(bottom, command=lambda: Connect(self))
         self.gemini.pack(side="left", padx=(8, 0))
         ttk.Button(bottom, text="Voices", command=lambda: Voices(self)).pack(side="left", padx=8)
+        ttk.Button(bottom, text="Logs", command=lambda: Logs(self)).pack(side="left", padx=(0, 8))
         self.hands_free = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             bottom, text="Hands-free", variable=self.hands_free, command=self.set_hands
@@ -712,7 +851,7 @@ class App:
 
     def learned(self) -> None:
         number = len(self.kardo.memory)
-        self.count.config(text=f"{number} {'thing' if number == 1 else 'things'} learned from you")
+        self.count.config(text=f"{number} {'thing' if number == 1 else 'things'} learned")
 
     def show_gemini(self) -> None:
         self.gemini.config(text="Gemini: on" if self.kardo.gemini.key else "Connect Gemini")
@@ -757,6 +896,8 @@ class App:
             self.popup.show("Listening...", heard="", stay=True, color=BLUE)
         elif kind == "heard":
             self.popup.show("...", heard=value, stay=True, color=BLUE)
+        elif kind == "voices":
+            Voices(self, value)
         elif kind == "hands":
             self.hands_free.set(value)
         elif kind == "hide":
@@ -798,6 +939,7 @@ class App:
                 item("Open", later_on(self.open), default=True),
                 item("Talk", lambda *_: self.worker.presses.put(True)),
                 item("Settings", later_on(open_settings)),
+                item("Logs", later_on(lambda: Logs(self))),
                 item(
                     "Start with Windows",
                     later_on(lambda: start_with_windows(not starts_with_windows())),

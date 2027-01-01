@@ -1,6 +1,7 @@
 """The app, with a hidden window. No icon, no microphone and no model."""
 
 import gc
+import queue
 import time
 import tkinter as tk
 
@@ -153,6 +154,9 @@ class FakeTalk:
     def text(self, _):
         return self.words
 
+    def hear(self):
+        return self.words
+
     def say(self, text):
         self.said.append(text)
 
@@ -200,3 +204,106 @@ def test_hands_free_without_a_voice_opens_the_voices(it):
     it.set_hands()
     assert not it.hands_free.get()
     assert any(w.title() == "Voices" for w in it.root.winfo_children() if hasattr(w, "title"))
+
+
+def titles(it):
+    return [w.title() for w in it.root.winfo_children() if hasattr(w, "title")]
+
+
+@pytest.fixture
+def renaming(it, monkeypatch):
+    """An owner who can talk. learned has what the new wake word was learned from."""
+    worker, learned = it.worker, []
+    worker.talk = FakeTalk("haan")
+    worker.presses = queue.Queue()
+    worker.people.add("Me", "owner", [np.ones(4)])
+
+    def learn(id, phrase, wakes, ordinary):
+        learned.append((id, phrase, len(wakes), len(ordinary)))
+        worker.wake.phrase = phrase
+        return 6
+
+    monkeypatch.setattr(worker.wake, "learn", learn)
+    return worker, learned
+
+
+def test_a_new_name_by_voice(it, renaming):
+    worker, learned = renaming
+    worker.spoken = True
+    assert it.kardo.handle("aaj se tera naam saber hai", spoken=True)
+    assert learned == [("1", "oye saber", 6, 1)]
+    assert worker.talk.said[0].startswith("Should I change my wake word to oye saber?")
+    assert "say oye saber" in worker.talk.said[-1] and "Hands-free is off" in worker.talk.said[-1]
+    assert it.kardo.memory.data["used"] == {}
+
+
+def test_hands_free_comes_back_after_a_new_name(it, renaming, monkeypatch):
+    worker, _ = renaming
+    stopped, turned = [], []
+
+    class Hands:
+        stop = staticmethod(lambda: stopped.append(True))
+
+    worker.hands = Hands()
+    monkeypatch.setattr(worker, "set_hands_free", turned.append)
+    assert "Hands-free" not in worker.rename("oye saber")
+    assert stopped == [True] and turned == [True]
+
+
+def test_an_unclear_new_name_keeps_the_old_one(it, renaming, monkeypatch):
+    worker, _ = renaming
+
+    def unclear(*_):
+        raise app.Cant("I only heard it 2 of 6 times.")
+
+    monkeypatch.setattr(worker.wake, "learn", unclear)
+    with pytest.raises(app.Cant, match="2 of 6 times. My wake word is still oye kardo"):
+        worker.rename("oye saber")
+    monkeypatch.setattr(worker.talk, "listen", lambda _: None, raising=False)
+    with pytest.raises(app.Cant, match="didn't hear you.*still oye kardo"):
+        worker.rename("oye saber")
+
+
+def test_a_new_name_needs_your_yes(it, renaming):
+    worker, learned = renaming
+    worker.spoken, worker.talk.words = True, "nahi"
+    assert not it.kardo.handle("aaj se tera naam saber hai", spoken=True)
+    assert not it.kardo.handle("aaj se tera naam saber hai", spoken=True, guest="Riya")
+    assert learned == []
+
+
+def test_a_new_name_without_a_voice_opens_the_voices(it):
+    it.worker.talk = FakeTalk("haan")
+    assert not it.kardo.handle("aaj se tera naam saber hai")
+    until(it, lambda: "Voices" in titles(it))
+    voices = next(w for w in it.root.winfo_children() if "Voices" in getattr(w, "title", str)())
+    entries = [e for row in voices.winfo_children() for e in row.winfo_children()]
+    assert "oye saber" in [e.get() for e in entries if isinstance(e, app.ttk.Entry)]
+
+
+def test_the_logs_window(it, did, monkeypatch):
+    monkeypatch.setattr(brain, "ask", lambda *_: direct("volume_up"))
+    it.kardo.tell = lambda _: None
+    box = app.Logs(it)
+    until(it, lambda: "0 of 0" in box.note.cget("text"))
+    assert it.kardo.handle("awaaz badha")
+    monkeypatch.setattr(brain, "ask", lambda *_: direct("explode"))
+    assert not it.kardo.handle("kuch aur kar")
+    box.load()
+    until(it, lambda: "2 of 2" in box.note.cget("text"))
+    box.list.selection_set(box.list.get_children()[1])
+    it.root.update()
+    assert "heard: awaaz badha" in box.text.get("1.0", "end")
+    box.problems.set(True)
+    box.fill()
+    assert [box.list.item(r, "values")[1] for r in box.list.get_children()] == ["kuch aur kar"]
+    box.words.insert(0, "awaaz")
+    box.fill()
+    assert box.list.get_children() == ()
+    box.folder()
+    assert did[-1] == ("open", config.PERSONAL / "logs")
+    box.box.destroy()
+    box.load()  # closed while it reads
+    for _ in range(10):
+        it.root.update()
+        time.sleep(0.02)

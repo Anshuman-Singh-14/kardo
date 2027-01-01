@@ -35,6 +35,7 @@ class Gemini:
     def __init__(self, file: Path, model: str, search: bool = False):
         self.file, self.model, self.search = file, model, search
         self.key = None
+        self.hide = lambda key: None  # cli.py keeps the key out of the logs with this
         if file.exists():
             try:
                 self.key = _windows("CryptUnprotectData", file.read_bytes()).decode()
@@ -46,6 +47,7 @@ class Gemini:
         key = key.strip()
         if not key or not key.isascii() or not key.isprintable() or " " in key:
             raise Cant("That doesn't look like a key. Copy it again from Google AI Studio.")
+        self.hide(key)
         self._call(f"models/{self.model}", key)
         self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_bytes(_windows("CryptProtectData", key.encode()))

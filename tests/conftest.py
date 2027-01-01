@@ -4,7 +4,20 @@ import os
 
 import pytest
 
-from kardo import actions, apps, brain, config, files, gemini, later, obs, radio, sound, windows
+from kardo import (
+    actions,
+    apps,
+    brain,
+    config,
+    files,
+    gemini,
+    later,
+    obs,
+    radio,
+    skills,
+    sound,
+    windows,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +58,11 @@ def did(monkeypatch, tmp_path):
     monkeypatch.setattr(windows, "reveal", note("reveal"))
     monkeypatch.setattr(gemini, "urlopen", lambda *_, **__: pytest.fail("real internet"))
     monkeypatch.setattr(files, "recycle", note("recycle", "Recycled."))
+    monkeypatch.setattr(
+        skills, "start", lambda skill: notes.append(("skill", skill.name)) or (0, "")
+    )
+    monkeypatch.setattr(skills, "_asked", {})
+    monkeypatch.setattr(actions, "EARS", None)
     monkeypatch.setattr(actions, "_files", [])
     monkeypatch.setattr(actions, "_undo", [])
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("asked something"))

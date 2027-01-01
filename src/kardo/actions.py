@@ -14,7 +14,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from kardo import apps, files, images, info, later, obs, radio, sound, web, when, windows
+from kardo import (
+    apps,
+    files,
+    images,
+    info,
+    later,
+    naming,
+    obs,
+    radio,
+    skills,
+    sound,
+    web,
+    when,
+    windows,
+)
 from kardo.gemini import Gemini
 from kardo.problem import Cant
 from kardo.windows import plain
@@ -564,6 +578,36 @@ def ask_gemini(question: str) -> str:
         raise Cant("That needs live information, which free Gemini can't look up.")
     web.show(web.search(question))
     return "That needs live information, so I opened a search."
+
+
+# --- skills, and kardo itself ---
+
+EARS = None  # the app's worker, which has the microphone. Filled by app.py
+
+
+@do("run_skill", skills.question)
+def run_skill(name: str) -> str:
+    return skills.run(name)
+
+
+@do("list_skills")
+def list_skills() -> str:
+    return skills.show()
+
+
+def _ask_name(name: str) -> str:
+    if not EARS:
+        raise Cant("I can only change my name in the kardo app. Open it from the Start menu.")
+    wanted = naming.phrase(name)
+    EARS.can_rename(wanted)
+    return f"Should I change my wake word to {wanted}? You'll have to say it a few times."
+
+
+@do("change_wake_word", _ask_name)
+def change_wake_word(name: str) -> str:
+    if not EARS:
+        raise Cant("I can only change my name in the kardo app. Open it from the Start menu.")
+    return EARS.rename(naming.phrase(name))
 
 
 # --- no action ---

@@ -68,7 +68,8 @@ Click **Connect Gemini** in the window and paste a key from
 Open **Voices** and click **Record my voice**. kardo asks to download a 26 MB voice model once. You read 4 sentences and
 say your wake word 6 times. Then `oye kardo, volume kam kar` works without touching anything.
 
-- **Your own wake word:** change it in the same window and record again. Use two words or more. `kardo` alone sounds
+- **Your own wake word:** say `aaj se tera naam saber hai`, and it learns `oye saber` from you. Or change it in the
+  same window and record again. Use two words or more. `kardo` alone sounds
   like "kar do".
 - **Only people you allow.** A new voice that says the wake word gets its own profile, ignored until you allow it. You
   can also add people yourself. An ignored voice is never turned into text.
@@ -80,6 +81,29 @@ say your wake word 6 times. Then `oye kardo, volume kam kar` works without touch
   Profiles are only numbers, in `personal\people.json`. Tell people before you keep a profile of their voice.
 - The voice model is [WeSpeaker ResNet34-LM](https://github.com/wenet-e2e/wespeaker), from the
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) downloads.
+
+## Teach it new things: skills
+
+A skill is a folder in `personal\skills` with a PowerShell script, `run.ps1`, and a `skill.toml`:
+
+```toml
+name = "study setup"
+say = ["study setup laga", "study setup khol"]    # two words or more, in normal letters
+about = "Opens GATE prep and Daily practice, side by side"
+ask_first = false    # true if you leave it out
+timeout = 120        # seconds, then it is stopped
+```
+
+It works at once, without a restart. `skills dikhao` lists them, and says what is wrong with broken ones.
+
+- **A new or changed skill always asks first,** and shows where its script is. Read it before you say yes: it can do
+  anything you can do on this PC. Only files in the skill's folder are checked for changes, not others it starts.
+- **Spelling may differ a little,** but not the number of words. `study setup mat laga` does nothing.
+- **Only the owner** can run skills by voice. The script never gets to see what you said.
+- `undo` can't take back a skill.
+- **Logs** shows what its script wrote and how long it took. So a script shouldn't print passwords.
+
+More in [docs/SKILLS.md](docs/SKILLS.md).
 
 ## It learns from you
 
@@ -109,7 +133,8 @@ say your wake word 6 times. Then `oye kardo, volume kam kar` works without touch
 - **Images:** HEIC photos and moving GIFs don't work.
 - `/clip_save` or `/open_app app=obs ; buffer_start` does actions directly, without the model.
 - The model runs on the CPU, so games keep the graphics card.
-- Everything you type is saved in `personal\logs`, only on your PC. YouTube, Google and Spotify see what you
+- Everything you type is saved in `personal\logs`, only on your PC. So is the end of what a skill's script wrote.
+  **Logs**, in the window or under the icon near the clock, shows all of it. YouTube, Google and Spotify see what you
   search for there.
 
 ## Your own settings

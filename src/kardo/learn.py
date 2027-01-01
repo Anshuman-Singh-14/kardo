@@ -16,6 +16,8 @@ from kardo.problem import Cant
 from kardo.windows import plain
 
 EMPTY = {"answers": {}, "heard": {}, "words": {}, "used": {}}
+# bolchaal has no such actions. In its training examples they would be mistakes.
+NOT_FOR_BOLCHAAL = {"run_skill", "list_skills", "change_wake_word"}
 OFTEN = 2  # so many times makes a repaired word, or a good example
 
 
@@ -107,7 +109,11 @@ class Memory:
 
     def examples(self) -> list[tuple[str, list[dict]]]:
         often = [item for item in self.data["used"].values() if item["times"] >= OFTEN]
-        return [(item["text"], item["steps"]) for item in [*self.data["answers"].values(), *often]]
+        return [
+            (item["text"], item["steps"])
+            for item in [*self.data["answers"].values(), *often]
+            if not NOT_FOR_BOLCHAAL & {step["action"] for step in item["steps"]}
+        ]
 
     def _save(self) -> None:
         write(self.file, json.dumps(self.data, ensure_ascii=False, indent=1))

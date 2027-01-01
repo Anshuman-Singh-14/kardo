@@ -12,7 +12,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "earshot @ git+https://github.com/Anshuman-Singh-14/earshot@v0.5.1",
     "faster-whisper>=1.2,<2",
-    "logloom @ git+https://github.com/Anshuman-Singh-14/logloom@v1.0.0",
+    "logloom @ git+https://github.com/Anshuman-Singh-14/logloom@v1.1.0",
     "numpy>=2",
     "pillow==13.0.0",
     "psutil>=7,<8",

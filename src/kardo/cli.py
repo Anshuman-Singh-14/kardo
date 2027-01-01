@@ -9,17 +9,18 @@
 
 import argparse
 import ctypes
+import secrets
 import subprocess
 import sys
 
 from logloom import setup
 
-from kardo import actions, apps, brain, config, info, later
+from kardo import actions, apps, brain, config, info, later, naming, skills
 from kardo.actions import direct
 from kardo.actions import short as show
 from kardo.gemini import Gemini
-from kardo.learn import Memory
-from kardo.problem import Cant
+from kardo.learn import NOT_FOR_BOLCHAAL, Memory
+from kardo.problem import Cant, Declined
 from kardo.questions import for_gemini, question
 from kardo.windows import TITLE, plain
 
@@ -54,6 +55,10 @@ class Kardo:
         )
         self.loom = setup("kardo", directory=config.PERSONAL / "logs", console=None, backups=20)
         self.log = self.loom.channel("actions")
+        skills.LOG = self.loom.channel("skills")
+        self.gemini.hide = lambda key: self.loom.add_secret(key) if len(key) >= 4 else None
+        if self.gemini.key:
+            self.gemini.hide(self.gemini.key)
         self.guessed = False  # True if this was a question, and not a command
         self.before = ""  # the last command that worked, in case you say undo
 
@@ -63,6 +68,10 @@ class Kardo:
             return direct(text)
         if steps := self.memory.answer(text):
             return steps
+        if steps := skills.understand(text):
+            return steps
+        if name := naming.new_name(text):
+            return [{"action": "change_wake_word", "name": name}]
         if word := info.topic(text):
             self.guessed = True  # bolchaal has no such action, and doesn't need one
             return [{"action": "pc_info", "about": word}]
@@ -82,10 +91,16 @@ class Kardo:
 
         guest = the name of somebody who isn't the owner. They can't do anything risky.
         """
+        # The same trace on everything this sentence causes, so the logs show what belongs together.
+        with self.loom.context(trace=secrets.token_hex(4)):
+            return self._handle(heard, spoken, guest)
+
+    def _handle(self, heard: str, spoken: bool, guest: str) -> bool:
         text = self.memory.repair(heard) if spoken else heard
         if text != heard:
             print(f"  you mean: {text}")
         meant, steps, done, why, message = [], [], [], None, ""
+        level, crash = "info", None
         try:
             meant = steps = self.understand(text)
             print(f"  = {show(steps)}")
@@ -101,19 +116,24 @@ class Kardo:
                 if self.dry:
                     continue
                 if (ask := actions.question(step)) and not self.sure(ask):
-                    raise Cant("OK, stopped.")
+                    raise Declined("OK, stopped.")
                 message = actions.run(step)
                 done.append(step["action"])
                 self.tell(message)
         except Cant as problem:
             why = str(problem)
+            level = "info" if isinstance(problem, Declined) else "warning"
             self.tell(why)
         except Exception as problem:  # one failed action must not end the program
+            level, crash = "error", problem
             why = f"That didn't work: {type(problem).__name__}: {problem}"
             self.tell(why)
         result = "stopped" if why else "done"
-        self.log.info(
+        self.log.log(
+            level,
             result,
+            exc=crash,
+            spoken=spoken,
             heard=heard,
             text=text,
             steps=steps,
@@ -142,6 +162,8 @@ class Kardo:
         names = {step["action"] for step in steps}
         if "undo" in names:
             self.memory.wrong(self.before)
+        elif names & NOT_FOR_BOLCHAAL:
+            self.before = ""  # so that undo doesn't blame the command before it
         elif not names & {"none", "clarify"} and not text.startswith("/"):
             self.memory.used(text, steps)
             self.before = text
@@ -190,6 +212,8 @@ def main() -> int:
                 input(f"  Waiting: {', '.join(later.waiting())}. Enter = cancel and stop. ")
             return 0 if good else 1
         apps.installed()
+        for problem in skills.load()[1]:
+            print(f"A skill doesn't work. {problem}")
         if options.voice:
             return listen(kardo)
         print(HELP + ("\nDRY RUN: nothing is carried out." if options.dry else ""))

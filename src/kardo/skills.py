@@ -1,0 +1,222 @@
+"""Things you taught kardo. Each is a folder in personal/skills with a skill.toml and a run.ps1.
+
+What you say only picks a skill. It is never given to the script. A new or changed skill always asks
+first, and the files you said yes to are remembered by their fingerprint in personal/skills.json.
+"""
+
+import difflib
+import hashlib
+import json
+import re
+import subprocess
+import tempfile
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from logloom import Loom
+
+from kardo import config
+from kardo.learn import write
+from kardo.problem import Cant
+from kardo.questions import CALLS
+from kardo.windows import plain
+
+LIST = {"skills", "skills dikha", "skills dikhao", "skills batao", "show skills", "list skills"}
+LIST |= {"mere skills", "mere skills dikhao", "show my skills", "my skills"}
+KINDS = {"name": str, "say": list, "about": str, "ask_first": bool, "timeout": int}
+ALIKE = 0.8  # how alike two words must be, from 0 to 1. Speech-to-text spells as it likes
+LONGEST = 600  # seconds
+TAIL = 3500  # letters of a script's output that are logged. The end says what went wrong
+LOG = Loom("kardo").channel("skills")  # cli.py puts the one that writes to files here
+_asked: dict[str, str] = {}  # the fingerprint that a question was about
+
+
+@dataclass(frozen=True)
+class Skill:
+    name: str
+    say: tuple[str, ...]
+    about: str
+    ask_first: bool
+    timeout: int
+    folder: Path
+
+    @property
+    def script(self) -> Path:
+        return self.folder / "run.ps1"
+
+    def print(self) -> str:
+        """Changes when any file of the skill does."""
+        whole = hashlib.sha256()
+        for file in sorted(path for path in self.folder.rglob("*") if path.is_file()):
+            whole.update(str(file.relative_to(self.folder)).encode() + b"\0")
+            whole.update(hashlib.sha256(file.read_bytes()).digest())
+        return whole.hexdigest()
+
+
+def _read(folder: Path) -> Skill:
+    try:
+        said = tomllib.loads((folder / "skill.toml").read_text(encoding="utf-8-sig"))
+    except OSError:
+        raise Cant("skill.toml is missing.") from None
+    except ValueError as error:
+        raise Cant(f"skill.toml has a mistake in it: {error}") from None
+    for key, value in said.items():
+        if key not in KINDS or type(value) is not KINDS[key]:
+            raise Cant(f"{key} is not a setting, or its value is wrong.")
+    if missing := [key for key in ("name", "say", "about") if not said.get(key)]:
+        raise Cant(f"{missing[0]} is missing.")
+    if not plain(said["name"]):
+        raise Cant("The name needs normal letters.")
+    for phrase in said["say"]:
+        if not isinstance(phrase, str) or not phrase.isascii() or len(_words(phrase)) < 2:
+            raise Cant("Every phrase in say needs two words or more, in normal letters.")
+    timeout = said.get("timeout", 120)
+    if not 1 <= timeout <= LONGEST:
+        raise Cant(f"timeout must be from 1 to {LONGEST} seconds.")
+    ask = said.get("ask_first", True)
+    skill = Skill(said["name"], tuple(said["say"]), said["about"], ask, timeout, folder)
+    if not skill.script.is_file():
+        raise Cant("run.ps1 is missing.")
+    return skill
+
+
+def load() -> tuple[list[Skill], list[str]]:
+    """Every skill, and what is wrong with the ones that don't work. Read again each time, so a new
+    one works at once."""
+    good: dict[str, Skill] = {}
+    wrong = []
+    place = config.PERSONAL / "skills"
+    for folder in sorted(place.iterdir()) if place.is_dir() else []:
+        if not folder.is_dir():
+            continue
+        try:
+            skill = _read(folder)
+            if plain(skill.name) in good:
+                raise Cant(f"Another skill is called {skill.name} too.")
+            good[plain(skill.name)] = skill
+        except (Cant, OSError) as problem:
+            wrong.append(f"{folder.name}: {problem}")
+    return list(good.values()), wrong
+
+
+def _words(text: str) -> list[str]:
+    return [word for word in plain(text).split() if word not in CALLS]
+
+
+def _same(said: list[str], phrase: list[str]) -> bool:
+    """The same words, maybe spelled a little differently. An extra one, like "mat", is a no."""
+    if "".join(said) == "".join(phrase):  # "set up" and "setup"
+        return True
+    return len(said) == len(phrase) and all(
+        a == b
+        # The first letter must fit, or "unlock" would be "lock".
+        or (a[0] == b[0] and difflib.SequenceMatcher(None, a, b).ratio() >= ALIKE)
+        for a, b in zip(said, phrase)
+    )
+
+
+def understand(text: str) -> list[dict] | None:
+    """The step for this sentence, if a skill has a phrase like it."""
+    if any(letter.isalpha() and not letter.isascii() for letter in text):
+        return None  # plain() would drop those words, and one could be a "no"
+    if plain(text) in LIST:
+        return [{"action": "list_skills"}]
+    said = _words(text)
+    if not said:
+        return None
+    found = [s for s in load()[0] if any(_same(said, _words(phrase)) for phrase in s.say)]
+    if len(found) > 1:
+        exact = [s for s in found if any(said == _words(phrase) for phrase in s.say)]
+        if len(exact) != 1:
+            raise Cant(f"That fits more than one skill: {', '.join(s.name for s in found)}.")
+        found = exact
+    return [{"action": "run_skill", "name": found[0].name}] if found else None
+
+
+def find(name: str) -> Skill:
+    for skill in load()[0]:
+        if plain(skill.name) == plain(name):
+            return skill
+    raise Cant(f"I have no working skill called {name}. Say: skills dikhao")
+
+
+def _approved() -> dict[str, str]:
+    try:
+        saved = json.loads((config.PERSONAL / "skills.json").read_text(encoding="utf-8"))
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}  # then it only asks again
+
+
+def question(name: str) -> str:
+    """What to ask first. Empty if it is harmless and you approved exactly these files."""
+    skill = find(name)
+    now = skill.print()
+    _asked[plain(name)] = now
+    if _approved().get(plain(name)) != now:
+        return (
+            f"The skill {skill.name} is new or was changed. {skill.about}. Run it?\n{skill.script}"
+        )
+    return f"{skill.about}. Should I?" if skill.ask_first else ""
+
+
+def run(name: str) -> str:
+    skill = find(name)
+    now, approved = skill.print(), _approved()
+    if approved.get(plain(name)) != now:
+        if _asked.get(plain(name)) != now:
+            raise Cant(f"{skill.name} was changed just now. Say it again.")
+        write(config.PERSONAL / "skills.json", json.dumps(approved | {plain(name): now}, indent=1))
+        LOG.info("skill.approved", skill=skill.name, files=now)
+    with LOG.span("skill.run", level="info", skill=skill.name) as result:
+        code, text = start(skill)
+        result["code"] = code
+        result["output"] = text[-TAIL:]
+        result["output_cut"] = len(text) > TAIL
+        if code is None:
+            raise Cant(f"{skill.name} took longer than {skill.timeout} seconds, so I stopped it.")
+        if code:
+            raise Cant(f"{skill.name} didn't work. {reason(text)}")
+    return f"Done: {skill.name}."
+
+
+def reason(text: str) -> str:
+    """The useful part of what a script wrote. PowerShell adds lines about where it went wrong."""
+    text = re.split(r"\n\s*(?:At .+:\d+ char:\d+|\+ )", text.replace("\r", ""))[0].strip()
+    if re.search(r"\.ps1 : ", flat := " ".join(text.split())):
+        return flat.rsplit(".ps1 : ", 1)[1][:200]
+    return text.split("\n")[-1].strip()[:200] or "It gave no reason."
+
+
+def start(skill: Skill) -> tuple[int | None, str]:
+    """Runs the script. Gives its exit code, None if it was stopped, and what it wrote."""
+    command = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+    # A file and not a pipe: a program the script opens could keep a pipe open for hours.
+    with tempfile.TemporaryFile() as out:
+        script = subprocess.Popen(
+            [*command, "-File", str(skill.script)],
+            cwd=skill.folder,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        try:
+            code = script.wait(skill.timeout)
+        except subprocess.TimeoutExpired:
+            script.kill()
+            script.wait()
+            code = None
+        out.seek(0)
+        return code, out.read().decode("utf-8", "replace")
+
+
+def show() -> str:
+    good, wrong = load()
+    names = ", ".join(skill.name for skill in good)
+    count = f"{len(good)} skill{'' if len(good) == 1 else 's'}"
+    lines = [f"You have {count}: {names}." if good else "You have no skills yet."]
+    lines += [f"{skill.name}: say {skill.say[0]}" for skill in good]
+    lines += [f"Broken: {problem}" for problem in wrong]
+    return "\n".join(lines)
