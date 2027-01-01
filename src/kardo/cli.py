@@ -22,6 +22,7 @@ from kardo.gemini import Gemini
 from kardo.learn import NOT_FOR_BOLCHAAL, Memory
 from kardo.problem import Cant, Declined
 from kardo.questions import for_gemini, question
+from kardo.super_word import SuperWord
 from kardo.windows import TITLE, plain
 
 HELP = """Type a command, like:  yt pe kesariya laga
@@ -59,6 +60,12 @@ class Kardo:
         self.gemini.hide = lambda key: self.loom.add_secret(key) if len(key) >= 4 else None
         if self.gemini.key:
             self.gemini.hide(self.gemini.key)
+        self.super = SuperWord(config.PERSONAL / "super-word.key")
+        self.super.hide = self.gemini.hide
+        for spelling in self.super.spellings:
+            self.super.hide(spelling)
+        self.click_only = False  # whether the question being asked needs a click
+        self.authority = False  # whether the super word was used for this command
         self.guessed = False  # True if this was a question, and not a command
         self.before = ""  # the last command that worked, in case you say undo
 
@@ -88,14 +95,21 @@ class Kardo:
                 return [{"action": "web_search", "query": query}]
         return steps
 
-    def handle(self, heard: str, spoken: bool = False, guest: str = "") -> bool:
+    def handle(
+        self, heard: str, spoken: bool = False, guest: str = "", authority: bool = False
+    ) -> bool:
         """Understands one sentence and does it. True if everything worked.
 
         guest = the name of somebody who isn't the owner. They can't do anything risky.
+        authority = the owner used the super word, so a spoken yes counts as a click.
         """
+        self.authority = authority and spoken and not guest
         # The same trace on everything this sentence causes, so the logs show what belongs together.
         with self.loom.context(trace=secrets.token_hex(4)):
-            return self._handle(heard, spoken, guest)
+            try:
+                return self._handle(heard, spoken, guest)
+            finally:
+                self.authority = self.click_only = False
 
     def start_by_itself(self, name: str, why: str) -> bool:
         """A skill whose time has come. It goes the same way as if you had asked for it."""
@@ -127,8 +141,13 @@ class Kardo:
             for step in steps:
                 if self.dry:
                     continue
-                if (ask := actions.question(step)) and not self.sure(ask):
-                    raise Declined("OK, stopped.")
+                if ask := actions.question(step):
+                    new = actions.needs_click(step)
+                    self.click_only = new and not self.authority
+                    if not self.sure(ask):
+                        raise Declined("OK, stopped.")
+                    if new and self.authority:
+                        self.log.warning("super_word.used", instead_of="click", step=step)
                 message = actions.run(step)
                 done.append(step["action"])
                 self.tell(message)
@@ -147,6 +166,7 @@ class Kardo:
             exc=crash,
             spoken=spoken,
             by_itself=bool(skill),
+            super_word=self.authority,
             heard=heard,
             text=text,
             steps=steps,
@@ -190,11 +210,16 @@ def listen(kardo: Kardo) -> int:
     ears = voice.Ears(config.PERSONAL / "speech", settings["mic"])
     presses = voice.watch_key(settings["key"])
     talk = voice.Talk(ears, voice.Mouth(settings["speak"]), presses)
-    kardo.sure, kardo.tell = talk.sure, talk.tell
+    kardo.sure = lambda text: sure(text) if kardo.click_only else talk.sure(text)
+    kardo.tell = talk.tell
     print(f"Microphone: {ears.mic}")
     print(f"Ready. Press {settings['key']}, wait for the beep and speak. Ctrl+C = stop.")
     print("DRY RUN: nothing is carried out." if kardo.dry else "")
-    talk.run(kardo.handle)
+
+    def handle(text: str, spoken: bool) -> bool:
+        return kardo.handle(kardo.super.take(text)[0], spoken=spoken)
+
+    talk.run(handle)
     return 0
 
 

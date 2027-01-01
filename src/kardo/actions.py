@@ -135,6 +135,11 @@ def start() -> None:
     _files.clear()
 
 
+def needs_click(step: dict) -> bool:
+    """A spoken yes isn't enough for this, unless the owner used the super word."""
+    return step["action"] == "run_skill" and skills.is_new(step["name"])
+
+
 def run(step: dict) -> str:
     global _back
     details = {key: value for key, value in step.items() if key != "action"}

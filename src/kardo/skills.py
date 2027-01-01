@@ -176,6 +176,11 @@ def question(name: str) -> str:
     return f"{skill.about}. Should I?" if skill.ask_first else ""
 
 
+def is_new(name: str) -> bool:
+    """New or changed since you approved it."""
+    return _approved().get(plain(name)) != find(name).print()
+
+
 def _starts(skill: Skill) -> str:
     return " and ".join(start.text for start in skill.start)
 
@@ -183,7 +188,7 @@ def _starts(skill: Skill) -> str:
 def may_start(name: str) -> None:
     """Nobody may be there to answer, so only exactly what you approved starts by itself."""
     skill = find(name)
-    if _approved().get(plain(name)) != skill.print():
+    if is_new(name):
         raise Cant(
             f"{skill.name} should start now, but it is new or was changed. "
             f"Say {skill.say[0]} once, to check it."

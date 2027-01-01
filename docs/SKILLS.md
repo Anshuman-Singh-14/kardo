@@ -3,8 +3,8 @@
 **Goal:** ask kardo for anything a script can do. If it knows how, it does it. If not, it offers to learn, and
 remembers. Everything it has learned is in one folder.
 
-Status: A and C are built. For B, off-limits folders, new-voice recordings and the junk cleaner are built. The super
-word and the AI writer come next. D is a plan.
+Status: A and C are built. For B, off-limits folders, new-voice recordings, the junk cleaner and the super
+word are built. The AI writer comes next. D is a plan.
 
 ## What a skill is
 
@@ -122,4 +122,6 @@ tokens in and 5,000 out, and up to three tries.
 - Only in the owner's recognised voice, and for one command.
 - kardo still reads out what it will do and waits for a yes.
 - The logs say "super word used", never the word itself.
-- **Not decided:** whether installs, settings and scripts with a warning still need a click. The suggestion is yes.
+- It replaces every click, also for installs, settings and scripts with a warning, so that the PC can be used from across
+  the room. Installs and settings then need two spoken yeses. kardo says the warning out loud first.
+- The yes itself is too short to recognise a voice by. The command before it is what has to be in the owner's voice.

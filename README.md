@@ -77,6 +77,11 @@ say your wake word 6 times. Then `oye kardo, volume kam kar` works without touch
   can also add people yourself. An ignored voice is never turned into text.
 - **People you allow** can't do anything risky, like shutting down, closing apps or tidying folders.
 - **Profiles improve** each time somebody is recognised clearly. If kardo isn't sure who it is, it does nothing.
+- **Super word:** a new or changed skill needs a click, a spoken yes isn't enough. From across the room, say your super
+  word with the command: `oye kardo, <super word>, study setup laga`. kardo says what it will do, and your "haan" then
+  counts as the click. Set it under **Voices**. It works for one command, hands-free, in your voice only. It is
+  encrypted, and never shown or logged. Choose a word you never use in commands. If speech-to-text mishears it badly,
+  what it heard does end up in the logs.
 - **It is no lock.** A recording of you, or a very similar voice, can fool it. The shortcut key works for anyone at the
   PC. If two people talk at once, it can't separate them.
 - **The microphone stays on** while hands-free is ticked. Sound is kept for a few seconds in memory. Only the

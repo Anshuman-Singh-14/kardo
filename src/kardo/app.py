@@ -40,6 +40,7 @@ from kardo.handsfree import HandsFree, Wake
 from kardo.people import ALLOWED, IGNORED, OWNER, People, Printer, download
 from kardo.people import MODEL as VOICE_MODEL
 from kardo.problem import Cant
+from kardo.super_word import TIMES as SUPER_TIMES
 from kardo.windows import TITLE
 
 DARK, LIGHT, SOFT, BLUE = "#1b1c20", "#f2f2f4", "#9a9ca5", "#3b82f6"
@@ -159,8 +160,12 @@ class Worker(threading.Thread):
         text = self.talk.ears.text(spoken)
         if not text:
             raise Cant("I didn't catch that.")
-        self.post("heard", f"{person['name']}: {text}")
-        self.kardo.handle(text, spoken=True, guest=guest)
+        text, super_ = self.kardo.super.take(text)
+        if not text:
+            raise Cant("Say what to do in the same sentence as the super word.")
+        mark = " (super word)" if super_ and not guest else ""
+        self.post("heard", f"{person['name']}: {text}{mark}")
+        self.kardo.handle(text, spoken=True, guest=guest, authority=super_)
 
     def guard(self, job: Callable) -> None:
         """A problem must never end this thread, because then the app would seem dead."""
@@ -240,6 +245,27 @@ class Worker(threading.Thread):
             text += " The other people have to record it too, under Voices."
         return text
 
+    def learn_super(self, word: str) -> None:
+        """Its messages never have the word in them, because they are shown and said."""
+        if not self.talk:
+            raise Cant("Talking isn't ready. The kardo window says why.")
+        if not self.people.owner:
+            raise Cant("Record your voice first, under Voices.")
+        was_on = bool(self.hands)
+        if self.hands:
+            self.hands.stop()
+        try:
+            heard = []
+            for number in range(1, SUPER_TIMES + 1):
+                ask = f"{number} of {SUPER_TIMES}. Say only your super word, after the beep."
+                sound = self._recording("it", ask, aloud=False)
+                heard.append(self.talk.ears.text(sound))
+            self.kardo.super.learn(word, heard)
+        finally:
+            if was_on:
+                self.set_hands_free(True)
+        self.post("answer", "I know your super word now. It works hands-free, in your voice.")
+
     def _recording(self, words: str, ask: str, aloud: bool = True):
         for _ in range(3):
             self.tell(ask) if aloud else self.post("answer", ask)
@@ -260,6 +286,8 @@ class Worker(threading.Thread):
         self.post("listening", None)
 
         def handle(text: str, spoken: bool) -> None:
+            # Anybody can press the key, so the super word has no power here. It stays hidden.
+            text = self.kardo.super.take(text)[0]
             self.post("heard", text)
             self.kardo.handle(text, spoken=spoken)
 
@@ -284,7 +312,13 @@ class Worker(threading.Thread):
             self.clicked.get_nowait()
         self.post("ask", text)
         try:
-            if not self.spoken:
+            if self.spoken and self.kardo.click_only:
+                about = text.split("\n")[0]
+                other = (
+                    ", or say it again with your super word" if self.kardo.super.spellings else ""
+                )
+                self.talk.mouth.say(f"{about} For this, click Yes on the screen{other}.")
+            if not self.spoken or self.kardo.click_only:
                 return self.clicked.get(timeout=ANSWER_WITHIN)
             from kardo.voice import is_yes
 
@@ -570,7 +604,11 @@ class Voices:
             self.list.column(name, width=width)
         self.list.pack(fill="both", expand=True)
         for buttons in (
-            (("Record my voice", self.record_owner), ("Add a person", lambda: Record(self, None))),
+            (
+                ("Record my voice", self.record_owner),
+                ("Add a person", lambda: Record(self, None)),
+                ("Super word", self.super_word),
+            ),
             (
                 ("Listen", lambda: self.change(self.listen)),
                 ("Allow", lambda: self.change(lambda id: self.people.set_role(id, ALLOWED))),
@@ -637,6 +675,23 @@ class Voices:
         else:
             text = "Record your voice first. The first person is the owner."
         self.note.config(text=text)
+
+    def super_word(self) -> None:
+        secret = self.worker.kardo.super
+        text = (
+            "A secret word that lets your voice replace a click. Choose one you never say in a "
+            "command. Then say it 3 times."
+        )
+        if secret.spellings:
+            text += "\n\nYou have one. Leave this empty to remove it."
+        word = simpledialog.askstring(TITLE, text, show="*", parent=self.box)
+        if word is None:
+            return
+        if word.strip():
+            self.worker.jobs.put(lambda: self.worker.learn_super(word))
+        elif secret.spellings:
+            secret.forget()
+            self.note.config(text="Removed. Now only a click counts.")
 
     def record_owner(self) -> None:
         Record(self, self.people.owner)
