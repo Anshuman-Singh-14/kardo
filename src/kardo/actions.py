@@ -137,7 +137,14 @@ def start() -> None:
 
 def needs_click(step: dict) -> bool:
     """A spoken yes isn't enough for this, unless the owner used the super word."""
-    return step["action"] == "run_skill" and skills.is_new(step["name"])
+    return step["action"] == "run_skill" and (
+        skills.is_new(step["name"]) or skills.is_double(step["name"])
+    )
+
+
+def needs_two(step: dict) -> bool:
+    """Installing and changing settings are confirmed twice."""
+    return step["action"] == "run_skill" and skills.is_double(step["name"])
 
 
 def run(step: dict) -> str:
@@ -604,6 +611,35 @@ EARS = None  # the app's worker, which has the microphone. Filled by app.py
 @do("run_skill", skills.question)
 def run_skill(name: str) -> str:
     return skills.run(name)
+
+
+WRITER = None  # writes skills with Gemini. Filled by cli.py
+
+
+def _ask_make(request: str) -> str:
+    WRITER.ready()
+    return (
+        f"I can't do that yet. Should I learn it? Gemini would write a script for: {request}. "
+        "You see it before anything runs."
+    )
+
+
+@do("make_skill", _ask_make)
+def make_skill(request: str) -> str:
+    return WRITER.make(request)
+
+
+def _ask_repair(name: str) -> str:
+    WRITER.ready()
+    return (
+        f"Should I ask Gemini to repair {skills.find(name).name}? That sends Google its script and "
+        "what went wrong. You see the new one first."
+    )
+
+
+@do("repair_skill", _ask_repair)
+def repair_skill(name: str) -> str:
+    return WRITER.repair(name)
 
 
 @do("list_skills")

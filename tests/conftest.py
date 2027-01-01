@@ -15,6 +15,7 @@ from kardo import (
     later,
     obs,
     radio,
+    script_check,
     skills,
     sound,
     starts,
@@ -69,6 +70,8 @@ def did(monkeypatch, tmp_path):
         skills, "start", lambda skill: notes.append(("skill", skill.name)) or (0, "")
     )
     monkeypatch.setattr(skills, "_asked", {})
+    monkeypatch.setattr(skills, "failed", {})
+    monkeypatch.setattr(script_check, "read", lambda _: dict(NOTHING))  # PowerShell is slow
     monkeypatch.setattr(actions, "EARS", None)
     monkeypatch.setattr(starts, "signed_in", lambda: None)
     monkeypatch.setattr(actions, "_files", [])
@@ -77,6 +80,7 @@ def did(monkeypatch, tmp_path):
     return notes
 
 
+NOTHING = {"commands": [], "calls": [], "texts": [], "types": [], "own": [], "wrong": []}
 APPS = ["Google Chrome", "OBS Studio", "Visual Studio Code", "Visual Studio Installer", "Steam"]
 APPS += ["Counter-Strike 2", "Grand Theft Auto V", "Spotify", "Word", "WordPad", "Hollow Knight"]
 WINDOWS = [

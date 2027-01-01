@@ -19,6 +19,7 @@ DEFAULTS = {
     "mail": "https://mail.google.com/",
     "apps": {},  # your short names: gta = "Grand Theft Auto V"
     "gemini_model": "gemini-3.5-flash-lite",  # small and quick, and has a free plan
+    "writer_model": "gemini-3.8-flash",  # writes skills. Slower and better, and free too
     "gemini_search": False,  # let Gemini search the web. Only with billing, so it can cost money
     "search_questions": True,  # search Google for a question that no action fits
     "bolchaal": "",  # bolchaal's folder. Then your corrections go into its next training

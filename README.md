@@ -58,7 +58,7 @@ Click **Connect Gemini** in the window and paste a key from
 
 - **What is sent:** only sentences your own model found no action in, with the date and time. Never questions about
   your PC. On the free plan, Google may use them to improve its products.
-- **It only talks.** Gemini's answer is text and can't make kardo do anything.
+- **Its answers only talk.** They can't make kardo do anything. It can also write skills, see below. You approve each one.
 - **Live things** like weather and scores need Google's search, which the free plan doesn't include. For those kardo
   opens a search page. With billing, `gemini_search = true` lets Gemini look them up. That can cost money.
 - **Your key** is encrypted by Windows for your account, in `personal\gemini.key`.
@@ -126,6 +126,24 @@ start = ["at sign-in", "weekdays at 18:30", "when spotify opens"]
 - **Only what you approved** starts. After you change a skill, say its phrase once to check it again.
 - With `ask_first = true` it still asks, and no answer within 30 seconds is a no.
 
+**kardo can write a skill itself,** once Gemini is connected. Ask for something it can't do, or say
+`ek skill bana jo downloads ki badi files dikhaye`:
+
+1. It asks whether it should learn it. Gemini may ask you up to two questions.
+2. kardo checks the script without running it. One that deletes for good, touches passwords, wants administrator
+   rights, sends messages or hides what it does goes back to Gemini, three times at most.
+3. You see the script, and hear what it does: kardo's own check first, then Gemini's description.
+4. It is saved and run after you **click Yes**, or say your super word twice.
+
+- **If a skill fails,** kardo offers to repair it, and you approve the new script too. `study setup skill theek kar` asks
+  for it. The version before is kept in `personal\skills-before`.
+- **Installing programs or changing settings** needs two clicks, every time it runs. So it can't start by itself.
+- **Gemini gets** your request, your answers, and for a repair the script and what it wrote. Not your files, and not your
+  off-limits list. A script gets that list only when it runs, in `$env:KARDO_OFF_LIMITS`, to skip those places.
+- **The check is no wall.** It finds mistakes and obvious tricks. A script can still do anything you can do on this PC, so
+  look at it before you say yes.
+- `writer_model` in the settings is the model that writes them, `gemini-3.8-flash` if you leave it out. It has a free plan.
+
 More in [docs/SKILLS.md](docs/SKILLS.md).
 
 ## It learns from you
@@ -140,7 +158,7 @@ More in [docs/SKILLS.md](docs/SKILLS.md).
 
 - **It asks first** before shutdown, restart, sleep and closing apps. It never closes anything by force.
 - **Fixed list of actions:** the model picks an action and copies words from your sentence. It never writes
-  commands. An unknown action, or a detail you didn't say, does nothing.
+  commands. Only skills are scripts, and you approve those. An unknown action, or a detail you didn't say, does nothing.
 - **Questions about your PC** are answered at once, offline and without a model: `battery kitni hai`, `volume`,
   `brightness`, `time`, `date`, `ram`, `cpu`, `gpu`, `storage`, `wifi`, the song that is playing, and timers.
 - **Other questions**, like `aaj ka mausam kaisa hai`, open a Google search. `search_questions = false` in the

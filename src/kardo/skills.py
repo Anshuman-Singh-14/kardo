@@ -7,6 +7,7 @@ first, and the files you said yes to are remembered by their fingerprint in pers
 import difflib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -16,21 +17,23 @@ from pathlib import Path
 
 from logloom import Loom
 
-from kardo import config, starts
+from kardo import config, off_limits, script_check, starts
 from kardo.learn import write
-from kardo.problem import Cant
+from kardo.problem import Broken, Cant
 from kardo.questions import CALLS
 from kardo.windows import plain
 
 LIST = {"skills", "skills dikha", "skills dikhao", "skills batao", "show skills", "list skills"}
 LIST |= {"mere skills", "mere skills dikhao", "show my skills", "my skills"}
 KINDS = {"name": str, "say": list, "about": str, "ask_first": bool, "timeout": int}
-KINDS |= {"start": list}
+KINDS |= {"start": list, "double_check": bool}
 ALIKE = 0.8  # how alike two words must be, from 0 to 1. Speech-to-text spells as it likes
 LONGEST = 600  # seconds
 TAIL = 3500  # letters of a script's output that are logged. The end says what went wrong
 LOG = Loom("kardo").channel("skills")  # cli.py puts the one that writes to files here
 _asked: dict[str, str] = {}  # the fingerprint that a question was about
+_reports: dict[str, script_check.Report] = {}  # by fingerprint, because a check takes a second
+failed: dict[str, str] = {}  # what a skill wrote when it failed, to repair it
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,7 @@ class Skill:
     timeout: int
     folder: Path
     start: tuple[starts.Start, ...] = ()
+    double_check: bool = False
 
     @property
     def script(self) -> Path:
@@ -56,7 +60,7 @@ class Skill:
         return whole.hexdigest()
 
 
-def _read(folder: Path) -> Skill:
+def read(folder: Path) -> Skill:
     try:
         said = tomllib.loads((folder / "skill.toml").read_text(encoding="utf-8-sig"))
     except OSError:
@@ -80,7 +84,16 @@ def _read(folder: Path) -> Skill:
     if not all(isinstance(text, str) for text in said.get("start", [])):
         raise Cant(f"start is wrong. {starts.HELP}")
     start = tuple(starts.read(text) for text in said.get("start", []))
-    skill = Skill(said["name"], tuple(said["say"]), said["about"], ask, timeout, folder, start)
+    skill = Skill(
+        said["name"],
+        tuple(said["say"]),
+        said["about"],
+        ask,
+        timeout,
+        folder,
+        start,
+        said.get("double_check", False),
+    )
     if not skill.script.is_file():
         raise Cant("run.ps1 is missing.")
     return skill
@@ -96,7 +109,7 @@ def load() -> tuple[list[Skill], list[str]]:
         if not folder.is_dir():
             continue
         try:
-            skill = _read(folder)
+            skill = read(folder)
             if plain(skill.name) in good:
                 raise Cant(f"Another skill is called {skill.name} too.")
             good[plain(skill.name)] = skill
@@ -169,11 +182,33 @@ def question(name: str) -> str:
     _asked[plain(name)] = now
     if _approved().get(plain(name)) != now:
         alone = f" It also starts by itself, {_starts(skill)}." if skill.start else ""
+        does = f" {text}" if (text := _report(skill).text()) else ""
         return (
-            f"The skill {skill.name} is new or was changed. {skill.about}.{alone} Run it?"
+            f"The skill {skill.name} is new or was changed. {skill.about}.{does}{alone} Run it?"
             f"\n{skill.script}"
         )
-    return f"{skill.about}. Should I?" if skill.ask_first else ""
+    return f"{skill.about}. Should I?" if skill.ask_first or skill.double_check else ""
+
+
+def _report(skill: Skill) -> script_check.Report:
+    if (now := skill.print()) not in _reports:
+        _reports[now] = script_check.of_file(skill.script)
+    return _reports[now]
+
+
+def is_double(name: str) -> bool:
+    """Installs something or changes settings, so one yes isn't enough."""
+    skill = find(name)
+    return skill.double_check or (is_new(name) and _report(skill).double)
+
+
+def approve(skill: Skill) -> None:
+    now = skill.print()
+    write(
+        config.PERSONAL / "skills.json",
+        json.dumps(_approved() | {plain(skill.name): now}, indent=1),
+    )
+    LOG.info("skill.approved", skill=skill.name, files=now)
 
 
 def is_new(name: str) -> bool:
@@ -188,6 +223,8 @@ def _starts(skill: Skill) -> str:
 def may_start(name: str) -> None:
     """Nobody may be there to answer, so only exactly what you approved starts by itself."""
     skill = find(name)
+    if skill.double_check:
+        raise Cant(f"{skill.name} needs your yes every time, so it can't start by itself.")
     if is_new(name):
         raise Cant(
             f"{skill.name} should start now, but it is new or was changed. "
@@ -197,22 +234,31 @@ def may_start(name: str) -> None:
 
 def run(name: str) -> str:
     skill = find(name)
-    now, approved = skill.print(), _approved()
-    if approved.get(plain(name)) != now:
+    now = skill.print()
+    if _approved().get(plain(name)) != now:
         if _asked.get(plain(name)) != now:
             raise Cant(f"{skill.name} was changed just now. Say it again.")
-        write(config.PERSONAL / "skills.json", json.dumps(approved | {plain(name): now}, indent=1))
-        LOG.info("skill.approved", skill=skill.name, files=now)
+        approve(skill)
     with LOG.span("skill.run", level="info", skill=skill.name) as result:
         code, text = start(skill)
         result["code"] = code
         result["output"] = text[-TAIL:]
         result["output_cut"] = len(text) > TAIL
         if code is None:
-            raise Cant(f"{skill.name} took longer than {skill.timeout} seconds, so I stopped it.")
-        if code:
-            raise Cant(f"{skill.name} didn't work. {reason(text)}")
-    return f"Done: {skill.name}."
+            why = f"{skill.name} took longer than {skill.timeout} seconds, so I stopped it."
+        elif code:
+            why = f"{skill.name} didn't work. {reason(text)}"
+        else:
+            failed.pop(plain(name), None)
+            return _answer(text) or f"Done: {skill.name}."
+        failed[plain(name)] = f"{why}\n{text[-TAIL:]}"
+        raise Broken(why, skill.name)
+
+
+def _answer(text: str) -> str:
+    """The last line that the script wrote, if it is something to say."""
+    lines = text.strip().splitlines()
+    return lines[-1].strip()[:300] if lines else ""
 
 
 def reason(text: str) -> str:
@@ -231,6 +277,7 @@ def start(skill: Skill) -> tuple[int | None, str]:
         script = subprocess.Popen(
             [*command, "-File", str(skill.script)],
             cwd=skill.folder,
+            env=os.environ | {"KARDO_OFF_LIMITS": off_limits.for_scripts()},
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,

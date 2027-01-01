@@ -34,6 +34,11 @@ def mine() -> list[Path]:
         raise Cant(f"{_file()} is damaged, so I don't touch any files. Repair it first.") from None
 
 
+def for_scripts() -> str:
+    """What a skill's script gets to know, so that it can stay out too."""
+    return ";".join(str(path) for path in [*always(), *mine()])
+
+
 def _save(paths: list[Path]) -> None:
     write(_file(), json.dumps([str(path) for path in paths], ensure_ascii=False, indent=1))
 

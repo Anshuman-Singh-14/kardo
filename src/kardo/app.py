@@ -49,6 +49,7 @@ GREEN, ORANGE, CARD = "#22c55e", "#f59e0b", "#2a2c35"
 STAY = 8000  # milliseconds that the pop-up stays
 SUPER_NEEDED = 2  # times that you have to say the super word
 WALK = 20  # seconds to get to your bed, before the recordings from there
+READING = 300  # seconds for yes or no, when there is a script to read
 ANSWER_WITHIN = 30  # seconds for yes or no. After that it is a no
 KEYS = "https://aistudio.google.com/apikey"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -73,6 +74,7 @@ class Worker(threading.Thread):
         self.kardo, self.post = kardo, post
         self.jobs: queue.Queue = queue.Queue()
         self.clicked: queue.Queue = queue.Queue()
+        self.answers: queue.Queue = queue.Queue()
         self.presses: queue.Queue = queue.Queue()
         self.talk = None
         self.spoken = self.stopped = False
@@ -83,7 +85,8 @@ class Worker(threading.Thread):
         file = config.PERSONAL / "starts.json"
         self.starts = starts.Starts(file, datetime.now(), starts.signed_in())
         self.looked = 0.0  # when it last looked what should start
-        kardo.sure, kardo.tell = self.sure, self.tell
+        kardo.sure, kardo.tell, kardo.ask = self.sure, self.tell, self.ask
+        kardo.show_script = lambda name, script: post("script", (name, script))
         actions.EARS = self
         kardo.finished = lambda record: post("finished", record)
 
@@ -338,6 +341,19 @@ class Worker(threading.Thread):
         self.clicked.put(yes)
         self.presses.put(True)  # stops listening for a spoken answer
 
+    def ask(self, text: str) -> str:
+        """An answer in words: spoken if you were talking, otherwise typed."""
+        self.tell(text)
+        if self.spoken:
+            return self.talk.hear()
+        while not self.answers.empty():
+            self.answers.get_nowait()
+        self.post("question", text)
+        try:
+            return self.answers.get(timeout=READING)
+        except queue.Empty:
+            return ""
+
     def sure(self, text: str) -> bool:
         """Yes or no, by a click or, when you were talking, by voice."""
         while not self.clicked.empty():
@@ -352,7 +368,7 @@ class Worker(threading.Thread):
                 if can_say and (answer := self.hear_super()) is not None:
                     return answer
             if not self.spoken or self.kardo.click_only:
-                return self.clicked.get(timeout=ANSWER_WITHIN)
+                return self.clicked.get(timeout=READING if self.kardo.patient else ANSWER_WITHIN)
             from kardo.voice import is_yes
 
             self.talk.mouth.say(text)
@@ -431,7 +447,7 @@ class Popup:
         self.box.config(bg=ORANGE if ask else color)
         # Long answers get smaller letters, so that they fit.
         size = 20 if len(text) < 120 else 15
-        self.text.config(text=text[:600], font=("Segoe UI Semibold", size))
+        self.text.config(text=text[:900], font=("Segoe UI Semibold", size))
         for row, wanted in ((self.yes_no, ask), (self.wrong, wrong)):
             row.pack(anchor="w") if wanted else row.pack_forget()
         self.box.update_idletasks()
@@ -851,6 +867,21 @@ class OffLimits:
             self.note.config(text=str(problem))
 
 
+class Script:
+    """Shows a script that waits for your yes. The pop-up asks."""
+
+    def __init__(self, app: "App", name: str, script: str):
+        box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
+        box.title(f"The script of {name}")
+        box.geometry("900x560")
+        text = tk.Text(box, bg=CARD, fg=LIGHT, relief="flat", padx=12, pady=10)
+        text.config(font=("Consolas", 10), wrap="word")
+        text.insert("1.0", script)
+        text.config(state="disabled")
+        text.pack(fill="both", expand=True)
+        box.lift()
+
+
 class Logs:
     """Everything kardo logged. Choose a line to see all that the sentence caused."""
 
@@ -996,6 +1027,7 @@ class App:
         self.messages: queue.Queue = queue.Queue()
         self.records: dict[str, dict] = {}
         self.last: dict | None = None
+        self.script: Script | None = None
         self.worker = Worker(kardo, self.post)
         actions.alarm = lambda text: self.post("alarm", text)
         self.build()
@@ -1115,6 +1147,13 @@ class App:
             self.popup.show("Listening...", heard="", stay=True, color=BLUE)
         elif kind == "heard":
             self.popup.show("...", heard=value, stay=True, color=BLUE)
+        elif kind == "question":
+            answer = simpledialog.askstring(TITLE, value, parent=self.root)
+            self.worker.answers.put(answer or "")
+        elif kind == "script":
+            if self.script and self.script.box.winfo_exists():
+                self.script.box.destroy()
+            self.script = Script(self, *value)
         elif kind == "voices":
             Voices(self, value)
         elif kind == "hands":

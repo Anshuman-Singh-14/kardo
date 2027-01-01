@@ -167,7 +167,7 @@ class Mouth:
     def say(self, text: str) -> None:
         text = re.sub(r"\S*[A-Za-z]:[\\/].*|https?://\S+", "", text.strip().split("\n")[0])
         if self.voice and text.strip():
-            self.voice.Speak(text[:500], 16)  # 16: plain text, never read as commands
+            self.voice.Speak(text[:900], 16)  # 16: plain text, never read as commands
 
 
 class Talk:
