@@ -121,6 +121,14 @@ def _same(said: list[str], phrase: list[str]) -> bool:
     )
 
 
+def same_words(text: str, phrase: str, extra: set[str]) -> bool:
+    """For built-in phrases. Words in extra may follow: "junk saaf kar" and "junk saaf kar do"."""
+    said = _words(text)
+    while said and said[-1] in extra:
+        said = said[:-1]
+    return bool(said) and _same(said, _words(phrase))
+
+
 def understand(text: str) -> list[dict] | None:
     """The step for this sentence, if a skill has a phrase like it."""
     if any(letter.isalpha() and not letter.isascii() for letter in text):

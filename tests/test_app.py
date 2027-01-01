@@ -325,3 +325,22 @@ def test_a_skill_starts_when_its_app_opens(it, did, monkeypatch):
     until(it, lambda: len(texts(it)) == 2)
     assert did == [("skill", "study setup")]
     assert texts(it)[0][0] == "study setup (when spotify opens)"
+
+
+def test_the_off_limits_window(it, tmp_path):
+    box = app.OffLimits(it)
+
+    def rows():
+        return [box.list.item(row, "values") for row in box.list.get_children()]
+
+    fixed = len(rows())
+    box.add(str(tmp_path / "secret"))
+    box.add("")  # cancelled
+    box.add("C:/")
+    assert "whole drive" in box.note.cget("text") and len(rows()) == fixed + 1
+    box.list.selection_set(box.list.get_children()[-1])
+    box.remove()
+    assert "always stays" in box.note.cget("text") and len(rows()) == fixed + 1
+    box.list.selection_set(box.list.get_children()[0])
+    box.remove()
+    assert len(rows()) == fixed

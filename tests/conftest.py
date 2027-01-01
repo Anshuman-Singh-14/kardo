@@ -11,6 +11,7 @@ from kardo import (
     config,
     files,
     gemini,
+    junk,
     later,
     obs,
     radio,
@@ -50,8 +51,9 @@ def did(monkeypatch, tmp_path):
     monkeypatch.setattr(obs, "clip", note("clip"))
     monkeypatch.setattr(brain, "ask", lambda *_: pytest.fail("real model"))
     monkeypatch.setattr(apps, "_known", {name: f"id:{name}" for name in APPS})
-    monkeypatch.setattr(config, "PERSONAL", tmp_path)
-    monkeypatch.setattr(config, "FILE", tmp_path / "config.toml")
+    (tmp_path / "personal").mkdir()
+    monkeypatch.setattr(config, "PERSONAL", tmp_path / "personal")
+    monkeypatch.setattr(config, "FILE", tmp_path / "personal" / "config.toml")
     monkeypatch.setattr(actions, "SETTINGS", dict(config.DEFAULTS))
     monkeypatch.setattr(later, "_waiting", {})
     monkeypatch.setattr(windows, "known_folder", lambda name: tmp_path / "home" / name)
@@ -59,6 +61,10 @@ def did(monkeypatch, tmp_path):
     monkeypatch.setattr(windows, "reveal", note("reveal"))
     monkeypatch.setattr(gemini, "urlopen", lambda *_, **__: pytest.fail("real internet"))
     monkeypatch.setattr(files, "recycle", note("recycle", "Recycled."))
+    monkeypatch.setattr(junk, "find", lambda: pytest.fail("real junk"))
+    monkeypatch.setattr(junk, "in_bin", lambda: (3, 5 * 1024**3))
+    monkeypatch.setattr(junk, "empty", note("empty", "Emptied."))
+    monkeypatch.setattr(junk, "_shown", [])
     monkeypatch.setattr(
         skills, "start", lambda skill: notes.append(("skill", skill.name)) or (0, "")
     )

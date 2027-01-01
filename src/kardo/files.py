@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from kardo import windows
+from kardo.off_limits import Limits
 from kardo.problem import Cant
 from kardo.windows import plain
 
@@ -72,6 +73,8 @@ def folder(name: str, mine: dict[str, str]) -> Path | None:
         path = windows.known_folder(FOLDERS[name])
     if path and not path.is_dir():
         raise Cant(f"The folder {path} isn't there.")
+    if path and Limits().blocks(path):
+        raise Cant(f"{path} is off limits.")
     return path
 
 
@@ -110,7 +113,12 @@ def _has(word: str, name: str) -> bool:
 
 
 def _walk(root: Path, deep: bool):
+    limits = Limits()
     for place, folders, names in os.walk(root):
+        if limits.blocks(Path(place)):
+            folders[:] = []
+            continue
+        names = [name for name in names if not limits.blocks(Path(place, name))]
         skip = ("node_modules", "site-packages", "__pycache__", "venv")
         folders[:] = [f for f in folders if deep and f not in skip and f[0] not in ".$"]
         yield Path(place), names
@@ -194,6 +202,7 @@ def pick(text: str | None, before: list[Path], mine: dict[str, str], images: boo
         found = [path for path in found if path.suffix.lower() in IMAGES]
     if not found:
         raise Cant(f"I found no {'images' if images else 'files'} for that.")
+    Limits().check(found)
     if len(found) > MOST_FILES:
         raise Cant(f"That's {len(found)} files. I do {MOST_FILES} at most, so say it more exactly.")
     return found
@@ -254,10 +263,12 @@ def to_clean(name: str, mine: dict[str, str]) -> Path:
 
 def plan(place: Path) -> list[tuple[Path, Path]]:
     """(from, to) for every loose file. Subfolders, shortcuts and half downloads stay."""
-    moves = []
+    moves, limits = [], Limits()
     for item in sorted(os.scandir(place), key=lambda item: item.name.lower()):
         path = Path(item.path)
         hidden = item.stat(follow_symlinks=False).st_file_attributes & 0x6  # hidden or system
+        if limits.blocks(path):
+            continue
         stays = {".lnk", ".url", ".crdownload", ".part", ".partial", ".tmp"}
         if not item.is_file(follow_symlinks=False) or hidden or path.suffix.lower() in stays:
             continue
@@ -313,12 +324,14 @@ class _Job(ctypes.Structure):
     ]
 
 
-def recycle(path: Path) -> str:
+def recycle(path: Path, quiet: bool = False) -> str:
+    """quiet = no window of Windows' own if a file can't be moved."""
     if not path.exists():
         raise Cant(f"{path} is already gone.")
     text = ctypes.create_unicode_buffer(f"{path.resolve()}\0")  # the list ends in two zeros
     # 3 = delete. Flags: allow undo, no question, silent, but warn if it can't go to the bin.
-    job = _Job(None, 3, ctypes.addressof(text), None, 0x40 | 0x10 | 0x4 | 0x4000)
+    flags = 0x40 | 0x10 | 0x4 | 0x4000 | (0x400 if quiet else 0)
+    job = _Job(None, 3, ctypes.addressof(text), None, flags)
     if ctypes.WinDLL("shell32").SHFileOperationW(ctypes.byref(job)) or job.stopped:
         raise Cant(f"Windows didn't move {path} to the Recycle Bin.")
     return f"Moved {path.name} to the Recycle Bin."

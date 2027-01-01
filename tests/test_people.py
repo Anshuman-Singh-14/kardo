@@ -1,6 +1,8 @@
 """Voices and hands-free, with made-up prints instead of real voices."""
 
 import json
+import wave
+from datetime import datetime, timedelta
 
 import earshot
 import numpy as np
@@ -155,3 +157,49 @@ def test_a_guest_can_do_nothing_risky(did, monkeypatch):
 def test_prints_are_all_that_is_saved(known):
     saved = json.loads(known.file.read_text())
     assert all(len(p) == 8 for p in saved["1"]["recorded"])
+
+
+def test_a_stranger_is_kept_for_two_days_with_a_recording(known, tmp_path, monkeypatch):
+    monkeypatch.setattr(handsfree.winsound, "Beep", lambda *_: None)
+    now = {"print": voice(3)}
+    hands = HandsFree(Wake(tmp_path / "w"), known, lambda _: now["print"], "mic", lambda *_: None)
+    assert hands.recognise(np.ones(20 * 16_000, "float32")) is None
+    with wave.open(str(known.clip("2"))) as file:
+        assert file.getnframes() == people.CLIP * 16_000
+    known.expire(datetime.now() + timedelta(days=1, hours=23))
+    assert "2" in known.all and known.clip("2").exists()
+    known.expire(datetime.now() + timedelta(days=2, minutes=1))
+    assert set(known.all) == {known.owner} and not known.clip("2").exists()
+    now["print"] = voice(0)
+    assert hands.recognise(np.ones(16_000, "float32")) == known.owner
+    assert list(known.clip("1").parent.iterdir()) == []  # people you know are never recorded
+
+
+@pytest.mark.parametrize(
+    "save",
+    [
+        lambda p: p.rename("2", "Riya"),
+        lambda p: p.set_role("2", ALLOWED),
+        lambda p: p.set_role("2", IGNORED),
+        lambda p: p.record("2", [voice(3)]),
+    ],
+)
+def test_saving_a_stranger_keeps_the_profile_and_not_the_recording(known, save):
+    known.who(voice(3), 3.0)
+    known.keep_clip("2", np.ones(16_000, "float32"))
+    assert known.clip("2").exists()
+    save(known)
+    assert not known.clip("2").exists()
+    known.expire(datetime.now() + timedelta(days=99))
+    assert "2" in People(known.file).all
+
+
+def test_a_recording_goes_with_its_person(known):
+    for number, job in ((3, known.remove), (4, lambda id: known.merge(id, known.owner))):
+        id = known.who(voice(number), 3.0)
+        known.keep_clip(id, np.ones(16_000, "float32"))
+        job(id)
+        assert not known.clip(id).exists()
+    known.clip("9").write_bytes(b"left behind")
+    known.expire(datetime.now())
+    assert not known.clip("9").exists()

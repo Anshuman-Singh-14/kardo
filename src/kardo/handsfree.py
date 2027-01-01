@@ -1,7 +1,8 @@
 """Hands-free: hears the wake word, finds out who said it, and gives the command to kardo.
 
-The microphone stays on while this is on. Sound is only kept in memory for a few seconds. Only a
-person with permission is ever turned into text.
+The microphone stays on while this is on. Sound is only kept in memory for a few seconds, apart from
+a short recording of a stranger who says the wake word. See people.py. Only a person with permission
+is ever turned into text.
 """
 
 import json
@@ -146,6 +147,7 @@ class HandsFree:
             return None
         person = self.people.all[id]
         if person["role"] == IGNORED:
+            self.people.keep_clip(id, whole)
             self.show("ignored", person["name"])
             return None
         return id

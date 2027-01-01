@@ -17,7 +17,7 @@ from kardo.windows import plain
 
 EMPTY = {"answers": {}, "heard": {}, "words": {}, "used": {}}
 # bolchaal has no such actions. In its training examples they would be mistakes.
-NOT_FOR_BOLCHAAL = {"run_skill", "list_skills", "change_wake_word"}
+NOT_FOR_BOLCHAAL = {"run_skill", "list_skills", "change_wake_word", "clean_junk", "empty_bin"}
 OFTEN = 2  # so many times makes a repaired word, or a good example
 
 

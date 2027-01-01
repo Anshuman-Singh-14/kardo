@@ -15,7 +15,7 @@ import sys
 
 from logloom import setup
 
-from kardo import actions, apps, brain, config, info, later, naming, skills
+from kardo import actions, apps, brain, config, info, junk, later, naming, skills
 from kardo.actions import direct
 from kardo.actions import short as show
 from kardo.gemini import Gemini
@@ -69,6 +69,8 @@ class Kardo:
         if steps := self.memory.answer(text):
             return steps
         if steps := skills.understand(text):
+            return steps
+        if steps := junk.understand(text):
             return steps
         if name := naming.new_name(text):
             return [{"action": "change_wake_word", "name": name}]

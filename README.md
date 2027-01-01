@@ -71,14 +71,17 @@ say your wake word 6 times. Then `oye kardo, volume kam kar` works without touch
 - **Your own wake word:** say `aaj se tera naam saber hai`, and it learns `oye saber` from you. Or change it in the
   same window and record again. Use two words or more. `kardo` alone sounds
   like "kar do".
-- **Only people you allow.** A new voice that says the wake word gets its own profile, ignored until you allow it. You
+- **Only people you allow.** A new voice that says the wake word is listed in **Voices** for 2 days, ignored, with a
+  recording of up to 8 seconds. Click **Listen**, then rename, allow or ignore it to keep it. That deletes the recording.
+  If you do nothing, both are deleted. Voices that don't say the wake word aren't kept. You
   can also add people yourself. An ignored voice is never turned into text.
 - **People you allow** can't do anything risky, like shutting down, closing apps or tidying folders.
 - **Profiles improve** each time somebody is recognised clearly. If kardo isn't sure who it is, it does nothing.
 - **It is no lock.** A recording of you, or a very similar voice, can fool it. The shortcut key works for anyone at the
   PC. If two people talk at once, it can't separate them.
-- **The microphone stays on** while hands-free is ticked. Sound is kept for a few seconds in memory and never saved.
-  Profiles are only numbers, in `personal\people.json`. Tell people before you keep a profile of their voice.
+- **The microphone stays on** while hands-free is ticked. Sound is kept for a few seconds in memory. Only the
+  recording of a new voice, above, is saved.
+  Profiles are only numbers, in `personal\people.json`. Recordings of new voices are in `personal\voices`. Tell people before you keep a profile of their voice.
 - The voice model is [WeSpeaker ResNet34-LM](https://github.com/wenet-e2e/wespeaker), from the
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) downloads.
 
@@ -136,7 +139,8 @@ More in [docs/SKILLS.md](docs/SKILLS.md).
   settings turns that off.
 - **Spotify** only shows the search, you press play. Starting a song there needs Spotify's own web service.
 - **Timers, reminders and planned shutdowns** wait inside kardo, so don't quit it.
-- **Your files are safe:** it never deletes or overwrites one. Images are copied to a new folder, and tidying
+- **Your files are safe:** it never overwrites one, and only deletes for good when you empty the Recycle
+  Bin. Images are copied to a new folder, and tidying
   only moves loose files into folders like Images and Documents.
 - **Which files?** Select them in File Explorer and say `ye photos`, or say a folder or name:
   `downloads wali images`. At most 300 at once.
@@ -148,6 +152,12 @@ More in [docs/SKILLS.md](docs/SKILLS.md).
 - Everything you type is saved in `personal\logs`, only on your PC. So is the end of what a skill's script wrote.
   **Logs**, in the window or under the icon near the clock, shows all of it. YouTube, Google and Spotify see what you
   search for there.
+- **Junk:** `junk saaf kar do` shows what it found, asks, then moves it to the Recycle Bin. It takes temp files and crash
+  reports older than a week, graphics caches unused for a month, and Steam's caches of games you removed. Downloads is
+  never junk. Prefetch stays too: it needs administrator rights, and emptying it only slows down the next starts.
+- **Recycle Bin:** `recycle bin khali karo` empties it for good, and always asks first.
+- **Off limits:** the **Off limits** button lists files and folders that kardo never searches, moves, zips or cleans. A
+  skill's own script isn't held back by it.
 
 ## Your own settings
 

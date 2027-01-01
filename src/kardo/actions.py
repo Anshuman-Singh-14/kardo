@@ -19,6 +19,7 @@ from kardo import (
     files,
     images,
     info,
+    junk,
     later,
     naming,
     obs,
@@ -336,6 +337,16 @@ def clean_folder(folder: str) -> str:
     can_undo(lambda: files.move_back(done))
     left = f" {len(moves) - len(done)} are in use and stayed." if len(done) < len(moves) else ""
     return f"Sorted {len(done)} files.{left} Say undo to put them back."
+
+
+@do("clean_junk", junk.question)
+def clean_junk() -> str:
+    return junk.clean()
+
+
+@do("empty_bin", junk.ask_empty)
+def empty_bin() -> str:
+    return junk.empty()
 
 
 @do("undo")

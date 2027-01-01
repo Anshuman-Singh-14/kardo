@@ -1,13 +1,16 @@
 """Who is speaking. Each person has a profile, which gets better every time they are recognised.
 
-A profile holds "prints", lists of numbers that describe a voice. No recording is kept. It is all in
-personal/people.json, on this PC. This is handy, but no lock: a recording of you can fool it.
+A profile holds "prints", lists of numbers that describe a voice, in personal/people.json.
+A stranger who says the wake word gets a profile for 2 days, with a short recording in
+personal/voices, so that you can hear who it was. Both are deleted unless you save the person. Once
+you do, only the recording is. This is handy, but no lock: a recording of you can fool it.
 """
 
 import hashlib
 import json
 import threading
-from datetime import datetime
+import wave
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -31,6 +34,8 @@ STRANGER = 0.45  # below this for everyone, it is a new person. In between, kard
 SURER = 0.08  # so much above the limit, the profile learns from it. Then it can't drift away
 SHORTEST = 1.0  # seconds. A new profile from less would be useless
 KEEP = 20  # learned prints for each person. The recorded ones always stay
+STAYS = timedelta(days=2)  # a stranger that you don't save
+CLIP = 8  # seconds of a stranger's recording, at most
 OWNER, ALLOWED, IGNORED = "owner", "allowed", "ignored"
 
 
@@ -100,7 +105,7 @@ class People:
         """From the recording window. These are trusted, and never thrown away."""
         with self._lock:
             self.all[id]["recorded"] += [_short(p) for p in prints]
-            self.save()
+            self.keep(id)
 
     def _learn(self, id: str, prints: list[np.ndarray]) -> None:
         person = self.all[id]
@@ -131,6 +136,7 @@ class People:
                 if seconds < SHORTEST:
                     return None
                 id = self.add("", IGNORED, [print_], recorded=False)
+                self.all[id]["until"] = f"{datetime.now() + STAYS:%Y-%m-%d %H:%M}"
             elif best < self.limit(id) or (len(scores) > 1 and best - scores[1][0] < 0.05):
                 return None  # not like anyone, or like two people
             elif best >= self.limit(id) + SURER:
@@ -145,16 +151,17 @@ class People:
         if self.all[id]["role"] == OWNER or role not in (ALLOWED, IGNORED):
             raise Cant("The owner always stays the owner.")
         self.all[id]["role"] = role
-        self.save()
+        self.keep(id)
 
     def rename(self, id: str, name: str) -> None:
         if name.strip():
             self.all[id]["name"] = name.strip()[:40]
-            self.save()
+            self.keep(id)
 
     def remove(self, id: str) -> None:
         with self._lock:
             del self.all[id]
+            self.clip(id).unlink(missing_ok=True)
             self.save()
 
     def merge(self, id: str, into: str) -> None:
@@ -163,7 +170,41 @@ class People:
             old = self.all.pop(id)
             self.all[into]["recorded"] += [*old["recorded"], *old["learned"][-5:]]
             self.all[into]["times"] += old["times"]
+            self.clip(id).unlink(missing_ok=True)
             self.save()
+
+    # --- strangers, for 2 days ---
+
+    def clip(self, id: str) -> Path:
+        return self.file.parent / "voices" / f"{id}.wav"
+
+    def keep_clip(self, id: str, sound: np.ndarray) -> None:
+        """The first thing a stranger said. Nobody else is ever recorded to a file."""
+        if "until" not in self.all[id] or self.clip(id).exists():
+            return
+        self.clip(id).parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(self.clip(id)), "wb") as file:
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(RATE)
+            loud = np.clip(sound[: CLIP * RATE], -1, 1) * 32767
+            file.writeframes(loud.astype("<i2").tobytes())
+
+    def keep(self, id: str) -> None:
+        """You saved this person, so the profile stays and the recording goes."""
+        self.all[id].pop("until", None)
+        self.clip(id).unlink(missing_ok=True)
+        self.save()
+
+    def expire(self, now: datetime) -> None:
+        """Deletes the strangers whose time is over."""
+        with self._lock:
+            today = f"{now:%Y-%m-%d %H:%M}"
+            for id in [i for i, person in self.all.items() if person.get("until", "9") <= today]:
+                self.remove(id)
+            for file in self.clip("0").parent.glob("*.wav"):
+                if "until" not in self.all.get(file.stem, {}):
+                    file.unlink(missing_ok=True)  # left behind by a crash
 
     def save(self) -> None:
         write(self.file, json.dumps(self.all))

@@ -12,13 +12,28 @@ import threading
 import time
 import tkinter as tk
 import winreg
+import winsound
 from collections.abc import Callable
 from datetime import datetime
-from tkinter import messagebox, simpledialog, ttk
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import comtypes
 
-from kardo import actions, apps, brain, config, later, logs, skills, sound, starts, web, windows
+from kardo import (
+    actions,
+    apps,
+    brain,
+    config,
+    later,
+    logs,
+    off_limits,
+    skills,
+    sound,
+    starts,
+    web,
+    windows,
+)
 from kardo.actions import short
 from kardo.cli import Kardo, copied
 from kardo.handsfree import HandsFree, Wake
@@ -84,6 +99,7 @@ class Worker(threading.Thread):
 
     def look(self) -> None:
         """Starts the skills whose time has come, after what you already asked for."""
+        self.people.expire(datetime.now())
         good = skills.load()[0]
         for skill, start in self.starts.due(good, datetime.now(), windows.windows):
             self.jobs.put(lambda name=skill.name, why=start.text: self.alone(name, why))
@@ -546,7 +562,7 @@ class Voices:
         self.phrase.pack(side="left", padx=10)
         self.note = ttk.Label(box, foreground=SOFT, wraplength=640)
         self.note.pack(anchor="w", pady=8)
-        columns = {"name": ("Name", 200), "role": ("May use kardo", 140)}
+        columns = {"name": ("Name", 200), "role": ("May use kardo", 190)}
         columns |= {"times": ("Heard", 80), "last": ("Last time", 160)}
         self.list = ttk.Treeview(box, columns=list(columns), show="headings", height=8)
         for name, (title, width) in columns.items():
@@ -556,6 +572,7 @@ class Voices:
         for buttons in (
             (("Record my voice", self.record_owner), ("Add a person", lambda: Record(self, None))),
             (
+                ("Listen", lambda: self.change(self.listen)),
                 ("Allow", lambda: self.change(lambda id: self.people.set_role(id, ALLOWED))),
                 ("Ignore", lambda: self.change(lambda id: self.people.set_role(id, IGNORED))),
                 ("Record", lambda: self.change(lambda id: Record(self, id))),
@@ -606,10 +623,17 @@ class Voices:
         roles = {OWNER: "everything", ALLOWED: "yes, nothing risky", IGNORED: "no, ignored"}
         for id, person in self.people.all.items():
             name = person["name"] + (" (you)" if person["role"] == OWNER else "")
-            row = (name, roles[person["role"]], person["times"], person["last"])
+            role = roles[person["role"]]
+            if until := person.get("until"):
+                ends = datetime.fromisoformat(until)
+                role = f"no, until {ends.day} {ends:%b %H:%M}"
+            row = (name, role, person["times"], person["last"])
             self.list.insert("", "end", iid=id, values=row)
         if self.people.owner:
-            text = "New voices that say the wake word appear here, ignored until you allow them."
+            text = (
+                "New voices that say the wake word appear here for 2 days. Listen to one, then "
+                "rename, allow or ignore it to keep it. That deletes its recording."
+            )
         else:
             text = "Record your voice first. The first person is the owner."
         self.note.config(text=text)
@@ -627,6 +651,11 @@ class Voices:
             self.fill()
         except Cant as problem:
             self.note.config(text=str(problem))
+
+    def listen(self, id: str) -> None:
+        if not self.people.clip(id).exists():
+            raise Cant("There is no recording of this voice. Only new, unsaved ones have one.")
+        winsound.PlaySound(str(self.people.clip(id)), winsound.SND_FILENAME | winsound.SND_ASYNC)
 
     def rename(self, id: str) -> None:
         old = self.people.all[id]["name"]
@@ -651,6 +680,64 @@ class Voices:
             self.worker.jobs.put(lambda: self.worker.set_hands_free(False))
         self.people.remove(id)
         self.worker.wake.forget(id)
+
+
+class OffLimits:
+    """Files and folders that kardo stays out of."""
+
+    def __init__(self, app: "App"):
+        box = self.box = tk.Toplevel(app.root, bg=DARK, padx=18, pady=14)
+        box.title("Off limits")
+        self.note = ttk.Label(box, foreground=SOFT, wraplength=640)
+        self.note.pack(anchor="w", pady=(0, 8))
+        self.list = ttk.Treeview(box, columns=("path", "who"), show="headings", height=12)
+        for name, title, width in (("path", "File or folder", 500), ("who", "", 140)):
+            self.list.heading(name, text=title, anchor="w")
+            self.list.column(name, width=width)
+        self.list.pack(fill="both", expand=True)
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(10, 0))
+        for text, job in (
+            ("Add a folder", lambda: self.add(filedialog.askdirectory(parent=box))),
+            ("Add a file", lambda: self.add(filedialog.askopenfilename(parent=box))),
+            ("Remove", self.remove),
+        ):
+            ttk.Button(row, text=text, command=job).pack(side="left", padx=(0, 8))
+        self.fill()
+        box.lift()
+
+    def fill(self) -> None:
+        self.list.delete(*self.list.get_children())
+        try:
+            for path in off_limits.mine():
+                self.list.insert("", "end", values=(str(path), ""))
+            text = "kardo never searches, moves, zips or cleans these. A skill's script still can."
+        except Cant as problem:
+            text = str(problem)
+        for path in off_limits.always():
+            self.list.insert("", "end", values=(str(path), "always"))
+        self.note.config(text=text)
+
+    def add(self, chosen: str) -> None:
+        if chosen:
+            self.change(lambda: off_limits.add(Path(chosen)))
+
+    def remove(self) -> None:
+        if not (chosen := self.list.selection()):
+            self.note.config(text="Choose one in the list first.")
+            return
+        path, who = self.list.item(chosen[0], "values")
+        if who:
+            self.note.config(text="This one always stays, because it can hold keys and passwords.")
+        else:
+            self.change(lambda: off_limits.remove(Path(path)))
+
+    def change(self, job: Callable[[], None]) -> None:
+        try:
+            job()
+            self.fill()
+        except Cant as problem:
+            self.note.config(text=str(problem))
 
 
 class Logs:
@@ -812,7 +899,7 @@ class App:
         root = self.root
         root.title(TITLE)
         root.configure(bg=DARK, padx=16, pady=14)
-        root.geometry("1040x580")
+        root.geometry("1160x580")
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", background=DARK, foreground=LIGHT, font=("Segoe UI", 10))
@@ -854,6 +941,9 @@ class App:
         self.gemini.pack(side="left", padx=(8, 0))
         ttk.Button(bottom, text="Voices", command=lambda: Voices(self)).pack(side="left", padx=8)
         ttk.Button(bottom, text="Logs", command=lambda: Logs(self)).pack(side="left", padx=(0, 8))
+        ttk.Button(bottom, text="Off limits", command=lambda: OffLimits(self)).pack(
+            side="left", padx=(0, 8)
+        )
         self.hands_free = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             bottom, text="Hands-free", variable=self.hands_free, command=self.set_hands

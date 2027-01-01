@@ -3,7 +3,8 @@
 **Goal:** ask kardo for anything a script can do. If it knows how, it does it. If not, it offers to learn, and
 remembers. Everything it has learned is in one folder.
 
-Status: A and C are built. B and D are a plan.
+Status: A and C are built. For B, off-limits folders, new-voice recordings and the junk cleaner are built. The super
+word and the AI writer come next. D is a plan.
 
 ## What a skill is
 
@@ -61,7 +62,8 @@ tests pass.
 6. **Phrases match closely.** Spelling may differ a little, but an extra word like `mat` means no match.
 7. **Only approved files start by themselves.** Nobody may be there to answer, so a changed skill waits.
 8. **No administrator rights, and a time limit.** A script that hangs is stopped.
-9. **AI-written scripts** don't delete files, touch passwords, pay for things or send messages.
+9. **AI-written scripts** may move files to the Recycle Bin, but never delete them for good, touch passwords, pay for
+   things or send messages.
 
 Rule 9 is an instruction to the AI plus your own check, not a wall. A script runs with your account's rights, so
 reading it before you say yes is the real protection.
@@ -100,7 +102,24 @@ tokens in and 5,000 out, and up to three tries.
 - Tests must never start real PowerShell.
 - The log keeps what a script wrote, its exit code and its time. B2 needs that to repair a skill.
 
-## To decide before B
+## Decided for B (1 January 2027)
 
-- Which AI writes the scripts: Gemini for free, or Claude for a small price?
-- Should kardo read its explanation out loud, or only show it in the window?
+- **Only scripts** for now, no clicking around in apps.
+- **Gemini's free plan writes them.** If it isn't good enough, a paid API, with a limit of 200 rupees a month that kardo
+  can't go past.
+- **Files** go to the Recycle Bin only. Emptying it is a separate command that always asks.
+- **The internet** only if you allow it for that skill.
+- **Installing and changing settings** need two confirmations.
+- **Off limits:** you choose the files and folders in the app. kardo's own actions stay out. A script isn't held back by
+  the list, so the writer must be told about it, and a script that names one of them gets a warning.
+- **It offers to learn** each time it can't do something, and says what the skill will do first. If a request is
+  unclear, it asks, two questions at most.
+- **You approve by clicking**, or with the super word. If a skill breaks, it offers a fix and you approve that too.
+- **Mail:** kardo opens Gmail, and you use the Gemini in it. kardo doesn't read mail.
+
+**The super word** is a secret word that lets your voice approve instead of a click:
+
+- Only in the owner's recognised voice, and for one command.
+- kardo still reads out what it will do and waits for a yes.
+- The logs say "super word used", never the word itself.
+- **Not decided:** whether installs, settings and scripts with a warning still need a click. The suggestion is yes.
